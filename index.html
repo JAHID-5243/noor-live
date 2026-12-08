@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Live location</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fdf6f9;color:#2b2b2b;}
+  .wrap{max-width:640px;margin:0 auto;padding:18px 16px 28px;}
+  h1{font-size:1.7rem;line-height:1.25;margin:6px 0 8px;}
+  #vStatus{font-size:1.35rem;font-weight:700;margin:6px 0;}
+  #vSub{font-size:1.15rem;font-weight:600;margin:6px 0;color:#0e7c66;}
+  #vEta{font-size:1.05rem;margin:6px 0;color:#555;}
+  #vRoad{font-size:1.05rem;margin:6px 0;color:#555;min-height:1.2em;}
+  #vMap{height:56vh;min-height:300px;border-radius:14px;margin-top:12px;background:#e8e4e6;}
+  .big-done{font-size:2rem;text-align:center;padding:38px 10px;line-height:1.4;}
+  .driver-dot{width:20px;height:20px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.55);}
+  .stop-pin{font-size:30px;line-height:30px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.4);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="vTitle"></h1>
+  <p id="vStatus"></p>
+  <p id="vSub"></p>
+  <p id="vEta"></p>
+  <p id="vRoad"></p>
+  <div id="vMap" style="display:none;"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+  'use strict';
+  var FB_BASE = 'https://jahider-noor-live-default-rtdb.firebaseio.com';
+
+  /* Viewer strings — the node carries the driver's app language;
+     bn/en/ar/hi/ml ship here, anything else falls back to English. */
+  var STR = {
+    bn: {
+      offTitle: 'এই link-টি এখন বন্ধ আছে',
+      offText: 'Live location বন্ধ করা হয়েছে, অথবা link-টির মেয়াদ শেষ।',
+      doneTitle: '✅ আপনার delivery পৌঁছে গেছে',
+      delTitle: '🚚 আপনার delivery আসছে',
+      meTitle: 'Jahid — live location',
+      moving: '🚗 আসছে',
+      stopped: '⏸ দাঁড়িয়ে আছে',
+      ahead: 'আপনার আগে আরও {n} জনের delivery বাকি',
+      youNext: 'আপনারটাই পরের delivery 🎉',
+      eta: 'আনুমানিক আরও {m} মিনিট লাগতে পারে (আন্দাজ)',
+      stopLine: '📦 গন্তব্য: {name}'
+    },
+    en: {
+      offTitle: 'This link is closed now',
+      offText: 'Live location has been turned off, or the link has expired.',
+      doneTitle: '✅ Your delivery has arrived',
+      delTitle: '🚚 Your delivery is on its way',
+      meTitle: 'Jahid — live location',
+      moving: '🚗 On the way',
+      stopped: '⏸ Stopped right now',
+      ahead: '{n} more deliveries before yours',
+      youNext: 'Yours is the next delivery 🎉',
+      eta: 'About {m} more minutes (estimate)',
+      stopLine: '📦 Destination: {name}'
+    },
+    ar: {
+      offTitle: 'هذا الرابط مغلق الآن',
+      offText: 'تم إيقاف الموقع المباشر، أو انتهت صلاحية الرابط.',
+      doneTitle: '✅ وصل طلبك',
+      delTitle: '🚚 طلبك في الطريق',
+      meTitle: 'Jahid — live location',
+      moving: '🚗 قادم',
+      stopped: '⏸ متوقف الآن',
+      ahead: 'تبقّى {n} توصيلات قبل توصيلك',
+      youNext: 'توصيلك هو التالي 🎉',
+      eta: 'حوالي {m} دقائق إضافية (تقدير)',
+      stopLine: '📦 الوجهة: {name}'
+    },
+    hi: {
+      offTitle: 'यह link अब बंद है',
+      offText: 'Live location बंद कर दिया गया है, या link खत्म हो गया है।',
+      doneTitle: '✅ आपकी delivery पहुँच गई',
+      delTitle: '🚚 आपकी delivery आ रही है',
+      meTitle: 'Jahid — live location',
+      moving: '🚗 आ रहा है',
+      stopped: '⏸ अभी रुका हुआ है',
+      ahead: 'आपसे पहले और {n} लोगों की delivery बाकी है',
+      youNext: 'अगली delivery आपकी ही है 🎉',
+      eta: 'अनुमानित और {m} मिनट लग सकते हैं (अंदाज़)',
+      stopLine: '📦 गंतव्य: {name}'
+    },
+    ml: {
+      offTitle: 'ഈ link ഇപ്പോൾ അടച്ചിരിക്കുന്നു',
+      offText: 'Live location ഓഫ് ചെയ്തിരിക്കുന്നു, അല്ലെങ്കിൽ link-ന്റെ കാലാവധി കഴിഞ്ഞു.',
+      doneTitle: '✅ നിങ്ങളുടെ delivery എത്തി',
+      delTitle: '🚚 നിങ്ങളുടെ delivery വരുന്നു',
+      meTitle: 'Jahid — live location',
+      moving: '🚗 വരുന്നു',
+      stopped: '⏸ ഇപ്പോൾ നിർത്തിയിരിക്കുന്നു',
+      ahead: 'നിങ്ങൾക്ക് മുമ്പ് ഇനി {n} പേരുടെ delivery ബാക്കിയുണ്ട്',
+      youNext: 'അടുത്ത delivery നിങ്ങളുടേതാണ് 🎉',
+      eta: 'ഏകദേശം ഇനി {m} മിനിറ്റ് (ഊഹം)',
+      stopLine: '📦 ലക്ഷ്യസ്ഥാനം: {name}'
+    }
+  };
+
+  function pickLang(node){
+    var l = node && node.lang;
+    if(l && STR[l]) return l;
+    var nav = (typeof navigator !== 'undefined' && navigator.language) || '';
+    if(nav.indexOf('bn') === 0) return 'bn';
+    return 'en';
+  }
+  function classify(node){
+    if(!node || typeof node !== 'object') return 'off';
+    if(node.done) return 'done';
+    if(node.kind === 'me' || node.kind === 'delivery') return 'live';
+    return 'off';
+  }
+  function moveState(node){
+    return (node && typeof node.speedKmh === 'number' && node.speedKmh >= 3) ? 'moving' : 'stopped';
+  }
+  function fmtT(tpl, vals){
+    var s = String(tpl == null ? '' : tpl);
+    for(var k in vals){ s = s.split('{' + k + '}').join(vals[k]); }
+    return s;
+  }
+  function distM(a, b){
+    var R = 6371000, rad = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+    var s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+
+  var el = {
+    title: document.getElementById('vTitle'),
+    status: document.getElementById('vStatus'),
+    sub: document.getElementById('vSub'),
+    eta: document.getElementById('vEta'),
+    road: document.getElementById('vRoad'),
+    map: document.getElementById('vMap')
+  };
+  var map = null, driverMk = null, stopMk = null, mapFitted = false, lastRoadPos = null;
+
+  function ensureMap(){
+    if(map || typeof L === 'undefined') return;
+    el.map.style.display = 'block';
+    map = L.map('vMap');
+    L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+    }).addTo(map);
+  }
+  function driverIcon(){
+    return L.divIcon({ className: '', html: '<div class="driver-dot"></div>', iconSize: [26, 26], iconAnchor: [13, 13] });
+  }
+  function stopIcon(){
+    return L.divIcon({ className: '', html: '<div class="stop-pin">📍</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+  }
+  function maybeRoad(pos, lang){
+    if(lastRoadPos && distM(pos, lastRoadPos) <= 150) return;
+    lastRoadPos = { lat: pos.lat, lng: pos.lng };
+    if(typeof fetch !== 'function') return;
+    var url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + pos.lat +
+      '&lon=' + pos.lng + '&zoom=17&addressdetails=1&accept-language=' + encodeURIComponent(lang);
+    fetch(url, { headers: { 'Accept': 'application/json' } })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var road = (j && j.address && (j.address.road || j.address.pedestrian || j.address.suburb)) ||
+          (j && j.display_name ? String(j.display_name).split(',')[0] : '');
+        if(road) el.road.textContent = '📍 ' + road;
+      })
+      .catch(function(){ /* road name is a bonus — omit silently */ });
+  }
+
+  function render(node){
+    var lang = pickLang(node);
+    var S = STR[lang];
+    document.documentElement.lang = lang;
+    document.documentElement.dir = (lang === 'ar') ? 'rtl' : 'ltr';
+    var state = classify(node);
+    if(state === 'off'){
+      el.title.textContent = S.offTitle;
+      el.title.className = '';
+      el.status.textContent = S.offText;
+      el.sub.textContent = ''; el.eta.textContent = ''; el.road.textContent = '';
+      el.map.style.display = 'none';
+      return;
+    }
+    if(state === 'done'){
+      el.title.textContent = S.doneTitle;
+      el.title.className = 'big-done';
+      el.status.textContent = node.stopName ? fmtT(S.stopLine, { name: node.stopName }) : '';
+      el.sub.textContent = ''; el.eta.textContent = ''; el.road.textContent = '';
+      el.map.style.display = 'none';
+      return;
+    }
+    /* live */
+    el.title.className = '';
+    var isDel = node.kind === 'delivery';
+    var dLat = isDel ? node.driverLat : node.lat, dLng = isDel ? node.driverLng : node.lng;
+    el.title.textContent = isDel ? S.delTitle : S.meTitle;
+    el.status.textContent = (moveState(node) === 'moving') ? S.moving : S.stopped;
+    if(isDel){
+      el.sub.textContent = (typeof node.ahead === 'number')
+        ? (node.ahead === 0 ? S.youNext : fmtT(S.ahead, { n: node.ahead }))
+        : '';
+      el.eta.textContent = (typeof node.etaMins === 'number' && node.etaMins > 0)
+        ? fmtT(S.eta, { m: node.etaMins }) : '';
+    } else { el.sub.textContent = ''; el.eta.textContent = ''; }
+    if(typeof dLat !== 'number' || typeof dLng !== 'number'){ el.map.style.display = 'none'; return; }
+    ensureMap();
+    if(!map) return;
+    el.map.style.display = 'block';
+    var dPos = { lat: dLat, lng: dLng };
+    if(!driverMk){ driverMk = L.marker([dLat, dLng], { icon: driverIcon() }).addTo(map); }
+    else driverMk.setLatLng([dLat, dLng]);
+    if(isDel && typeof node.stopLat === 'number' && typeof node.stopLng === 'number'){
+      if(!stopMk){ stopMk = L.marker([node.stopLat, node.stopLng], { icon: stopIcon() }).addTo(map); }
+      else stopMk.setLatLng([node.stopLat, node.stopLng]);
+    }
+    if(!mapFitted){
+      mapFitted = true;
+      if(isDel && typeof node.stopLat === 'number'){
+        try{ map.fitBounds([[dLat, dLng], [node.stopLat, node.stopLng]], { padding: [30, 30] }); }
+        catch(e){ map.setView([dLat, dLng], 14); }
+      } else map.setView([dLat, dLng], 15);
+    }
+    maybeRoad(dPos, lang);
+  }
+
+  var id = null;
+  try{ id = new URLSearchParams(window.location.search).get('id'); }catch(e){ id = null; }
+  function poll(){
+    if(!id){ render(null); return Promise.resolve(); }
+    if(typeof fetch !== 'function'){ render(null); return Promise.resolve(); }
+    /* This page only ever fetches its OWN id — no other customer's
+       node is ever requested or shown. */
+    return fetch(FB_BASE + '/live/' + encodeURIComponent(id) + '.json')
+      .then(function(r){ return r.json(); })
+      .then(function(node){ render(node); })
+      .catch(function(){ /* network hiccup: keep showing the last state */ });
+  }
+
+  window.NoorViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang };
+  poll();
+  setInterval(poll, 5000);
+})();
+</script>
+</body>
+</html>
