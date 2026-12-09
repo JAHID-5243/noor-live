@@ -13,6 +13,7 @@
   #vStatus{font-size:1.35rem;font-weight:700;margin:6px 0;}
   #vSub{font-size:1.15rem;font-weight:600;margin:6px 0;color:#0e7c66;}
   #vEta{font-size:1.05rem;margin:6px 0;color:#555;}
+  #vDist{font-size:1.15rem;font-weight:600;margin:6px 0;color:#2b2b2b;}
   #vRoad{font-size:1.05rem;margin:6px 0;color:#555;min-height:1.2em;}
   #vMap{height:56vh;min-height:300px;border-radius:14px;margin-top:12px;background:#e8e4e6;}
   .big-done{font-size:2rem;text-align:center;padding:38px 10px;line-height:1.4;}
@@ -26,6 +27,7 @@
   <p id="vStatus"></p>
   <p id="vSub"></p>
   <p id="vEta"></p>
+  <p id="vDist"></p>
   <p id="vRoad"></p>
   <div id="vMap" style="display:none;"></div>
 </div>
@@ -50,6 +52,7 @@
       ahead: 'আপনার আগে আরও {n} জনের delivery বাকি',
       youNext: 'আপনারটাই পরের delivery 🎉',
       eta: 'আনুমানিক আরও {m} মিনিট লাগতে পারে (আন্দাজ)',
+      distLine: '📏 আর {d} বাকি',
       stopLine: '📦 গন্তব্য: {name}'
     },
     en: {
@@ -63,6 +66,7 @@
       ahead: '{n} more deliveries before yours',
       youNext: 'Yours is the next delivery 🎉',
       eta: 'About {m} more minutes (estimate)',
+      distLine: '📏 {d} to go',
       stopLine: '📦 Destination: {name}'
     },
     ar: {
@@ -76,6 +80,7 @@
       ahead: 'تبقّى {n} توصيلات قبل توصيلك',
       youNext: 'توصيلك هو التالي 🎉',
       eta: 'حوالي {m} دقائق إضافية (تقدير)',
+      distLine: '📏 تبقّى {d}',
       stopLine: '📦 الوجهة: {name}'
     },
     hi: {
@@ -89,6 +94,7 @@
       ahead: 'आपसे पहले और {n} लोगों की delivery बाकी है',
       youNext: 'अगली delivery आपकी ही है 🎉',
       eta: 'अनुमानित और {m} मिनट लग सकते हैं (अंदाज़)',
+      distLine: '📏 अभी {d} बाकी',
       stopLine: '📦 गंतव्य: {name}'
     },
     ml: {
@@ -102,6 +108,7 @@
       ahead: 'നിങ്ങൾക്ക് മുമ്പ് ഇനി {n} പേരുടെ delivery ബാക്കിയുണ്ട്',
       youNext: 'അടുത്ത delivery നിങ്ങളുടേതാണ് 🎉',
       eta: 'ഏകദേശം ഇനി {m} മിനിറ്റ് (ഊഹം)',
+      distLine: '📏 ഇനി {d} ബാക്കി',
       stopLine: '📦 ലക്ഷ്യസ്ഥാനം: {name}'
     }
   };
@@ -134,12 +141,34 @@
       Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
     return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
   }
+  /* v4.6: human distance — metres under 1 km, else km with 1 decimal. */
+  function fmtDist(m){
+    if(typeof m !== 'number' || isNaN(m) || m < 0) return '';
+    if(m < 1000) return Math.round(m) + ' m';
+    return (m / 1000).toFixed(1) + ' km';
+  }
+  /* v4.6: the LIVE eta — recomputed on every poll from the fresh
+     driver→stop distance and the driver's CURRENT speed while he is
+     moving (the node's etaMins is a plan-time estimate that goes
+     stale as traffic changes). Falls back to the node's etaMins when
+     he is stopped or the distance is unknown; null when neither
+     exists. Always shown with the estimate wording. */
+  function liveEtaMins(node, dMeters){
+    if(typeof dMeters === 'number' && dMeters >= 0 &&
+       node && typeof node.speedKmh === 'number' && node.speedKmh >= 3){
+      var secs = dMeters / (node.speedKmh / 3.6);
+      return Math.max(1, Math.round(secs / 60));
+    }
+    if(node && typeof node.etaMins === 'number' && node.etaMins > 0) return node.etaMins;
+    return null;
+  }
 
   var el = {
     title: document.getElementById('vTitle'),
     status: document.getElementById('vStatus'),
     sub: document.getElementById('vSub'),
     eta: document.getElementById('vEta'),
+    dist: document.getElementById('vDist'),
     road: document.getElementById('vRoad'),
     map: document.getElementById('vMap')
   };
@@ -186,7 +215,7 @@
       el.title.textContent = S.offTitle;
       el.title.className = '';
       el.status.textContent = S.offText;
-      el.sub.textContent = ''; el.eta.textContent = ''; el.road.textContent = '';
+      el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.road.textContent = '';
       el.map.style.display = 'none';
       return;
     }
@@ -194,7 +223,7 @@
       el.title.textContent = S.doneTitle;
       el.title.className = 'big-done';
       el.status.textContent = node.stopName ? fmtT(S.stopLine, { name: node.stopName }) : '';
-      el.sub.textContent = ''; el.eta.textContent = ''; el.road.textContent = '';
+      el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.road.textContent = '';
       el.map.style.display = 'none';
       return;
     }
@@ -208,9 +237,18 @@
       el.sub.textContent = (typeof node.ahead === 'number')
         ? (node.ahead === 0 ? S.youNext : fmtT(S.ahead, { n: node.ahead }))
         : '';
-      el.eta.textContent = (typeof node.etaMins === 'number' && node.etaMins > 0)
-        ? fmtT(S.eta, { m: node.etaMins }) : '';
-    } else { el.sub.textContent = ''; el.eta.textContent = ''; }
+      /* v4.6: live distance + live ETA, recomputed on every poll
+         from the node's fresh driver position — the customer watches
+         the remaining distance shrink as the driver approaches. */
+      var dMeters = null;
+      if(typeof dLat === 'number' && typeof dLng === 'number' &&
+         typeof node.stopLat === 'number' && typeof node.stopLng === 'number'){
+        dMeters = distM({ lat: dLat, lng: dLng }, { lat: node.stopLat, lng: node.stopLng });
+      }
+      el.dist.textContent = (dMeters != null) ? fmtT(S.distLine, { d: fmtDist(dMeters) }) : '';
+      var etaLive = liveEtaMins(node, dMeters);
+      el.eta.textContent = (etaLive != null) ? fmtT(S.eta, { m: etaLive }) : '';
+    } else { el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; }
     if(typeof dLat !== 'number' || typeof dLng !== 'number'){ el.map.style.display = 'none'; return; }
     ensureMap();
     if(!map) return;
@@ -245,7 +283,7 @@
       .catch(function(){ /* network hiccup: keep showing the last state */ });
   }
 
-  window.NoorViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang };
+  window.NoorViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins };
   poll();
   setInterval(poll, 5000);
 })();
