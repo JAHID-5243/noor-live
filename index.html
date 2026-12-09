@@ -21,6 +21,7 @@
   #vMap{height:56vh;min-height:300px;border-radius:14px;margin-top:12px;background:#e8e4e6;}
   .big-done{font-size:2rem;text-align:center;padding:38px 10px;line-height:1.4;}
   .driver-dot{width:20px;height:20px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.55);}
+  .driver-car{width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid #2563eb;box-shadow:0 0 8px rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-size:19px;line-height:1;}
   .stop-pin{font-size:30px;line-height:30px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.4);}
 </style>
 </head>
@@ -202,6 +203,7 @@
     map: document.getElementById('vMap')
   };
   var map = null, driverMk = null, stopMk = null, mapFitted = false, lastRoadPos = null;
+  var driverMkCar = false; /* v4.8: is the driver marker currently the delivery car? */
   var routeLine = null, routeAnchor = null, routeDestKey = null, routeSeq = 0;
 
   function ensureMap(){
@@ -213,7 +215,13 @@
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
     }).addTo(map);
   }
-  function driverIcon(){
+  function driverIcon(hasDest){
+    /* v4.8: whenever this view has a destination (a customer stop,
+       or the personal link mid-run), the driver is a delivery car;
+       the plain personal view keeps the dot. */
+    if(hasDest){
+      return L.divIcon({ className: '', html: '<div class="driver-car">🚚</div>', iconSize: [34, 34], iconAnchor: [17, 17] });
+    }
     return L.divIcon({ className: '', html: '<div class="driver-dot"></div>', iconSize: [26, 26], iconAnchor: [13, 13] });
   }
   function stopIcon(){
@@ -404,8 +412,15 @@
     var destPos = null;
     if(isDel && typeof node.stopLat === 'number' && typeof node.stopLng === 'number') destPos = { lat: node.stopLat, lng: node.stopLng };
     else if(!isDel && typeof node.nextLat === 'number' && typeof node.nextLng === 'number') destPos = { lat: node.nextLat, lng: node.nextLng };
-    if(!driverMk){ driverMk = L.marker([dLat, dLng], { icon: driverIcon() }).addTo(map); }
-    else driverMk.setLatLng([dLat, dLng]);
+    var wantCar = !!destPos;
+    if(!driverMk){ driverMk = L.marker([dLat, dLng], { icon: driverIcon(wantCar) }).addTo(map); driverMkCar = wantCar; }
+    else {
+      driverMk.setLatLng([dLat, dLng]);
+      if(wantCar !== driverMkCar){
+        driverMkCar = wantCar;
+        try{ driverMk.setIcon(driverIcon(wantCar)); }catch(e){}
+      }
+    }
     if(isDel && typeof node.stopLat === 'number' && typeof node.stopLng === 'number'){
       if(!stopMk){ stopMk = L.marker([node.stopLat, node.stopLng], { icon: stopIcon() }).addTo(map); }
       else stopMk.setLatLng([node.stopLat, node.stopLng]);
@@ -434,7 +449,7 @@
       .catch(function(){ /* network hiccup: keep showing the last state */ });
   }
 
-  window.NoorViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, hasRoute: function(){ return !!routeLine; } };
+  window.NoorViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; } };
   poll();
   setInterval(poll, 5000);
 })();
