@@ -14,6 +14,7 @@
   #vSub{font-size:1.15rem;font-weight:600;margin:6px 0;color:#0e7c66;}
   #vEta{font-size:1.05rem;margin:6px 0;color:#555;}
   #vDist{font-size:1.15rem;font-weight:600;margin:6px 0;color:#2b2b2b;}
+  #vLeft{font-size:1.15rem;font-weight:600;margin:6px 0;color:#2b2b2b;}
   #vRoad{font-size:1.05rem;margin:6px 0;color:#555;min-height:1.2em;}
   #vMap{height:56vh;min-height:300px;border-radius:14px;margin-top:12px;background:#e8e4e6;}
   .big-done{font-size:2rem;text-align:center;padding:38px 10px;line-height:1.4;}
@@ -28,6 +29,7 @@
   <p id="vSub"></p>
   <p id="vEta"></p>
   <p id="vDist"></p>
+  <p id="vLeft"></p>
   <p id="vRoad"></p>
   <div id="vMap" style="display:none;"></div>
 </div>
@@ -53,7 +55,9 @@
       youNext: 'আপনারটাই পরের delivery 🎉',
       eta: 'আনুমানিক আরও {m} মিনিট লাগতে পারে (আন্দাজ)',
       distLine: '📏 আর {d} বাকি',
-      stopLine: '📦 গন্তব্য: {name}'
+      stopLine: '📦 গন্তব্য: {name}',
+      meNext: '🚚 পরের delivery: {name}',
+      meLeft: '📦 মোট বাকি delivery: {n}টা (পরেরটা সহ)'
     },
     en: {
       offTitle: 'This link is closed now',
@@ -67,7 +71,9 @@
       youNext: 'Yours is the next delivery 🎉',
       eta: 'About {m} more minutes (estimate)',
       distLine: '📏 {d} to go',
-      stopLine: '📦 Destination: {name}'
+      stopLine: '📦 Destination: {name}',
+      meNext: '🚚 Next delivery: {name}',
+      meLeft: '📦 Total deliveries left: {n} (including the next one)'
     },
     ar: {
       offTitle: 'هذا الرابط مغلق الآن',
@@ -81,7 +87,9 @@
       youNext: 'توصيلك هو التالي 🎉',
       eta: 'حوالي {m} دقائق إضافية (تقدير)',
       distLine: '📏 تبقّى {d}',
-      stopLine: '📦 الوجهة: {name}'
+      stopLine: '📦 الوجهة: {name}',
+      meNext: '🚚 التوصيلة التالية: {name}',
+      meLeft: '📦 إجمالي التوصيلات المتبقية: {n} (تشمل التالية)'
     },
     hi: {
       offTitle: 'यह link अब बंद है',
@@ -95,7 +103,9 @@
       youNext: 'अगली delivery आपकी ही है 🎉',
       eta: 'अनुमानित और {m} मिनट लग सकते हैं (अंदाज़)',
       distLine: '📏 अभी {d} बाकी',
-      stopLine: '📦 गंतव्य: {name}'
+      stopLine: '📦 गंतव्य: {name}',
+      meNext: '🚚 अगली delivery: {name}',
+      meLeft: '📦 कुल बची delivery: {n} (अगली वाली समेत)'
     },
     ml: {
       offTitle: 'ഈ link ഇപ്പോൾ അടച്ചിരിക്കുന്നു',
@@ -109,7 +119,9 @@
       youNext: 'അടുത്ത delivery നിങ്ങളുടേതാണ് 🎉',
       eta: 'ഏകദേശം ഇനി {m} മിനിറ്റ് (ഊഹം)',
       distLine: '📏 ഇനി {d} ബാക്കി',
-      stopLine: '📦 ലക്ഷ്യസ്ഥാനം: {name}'
+      stopLine: '📦 ലക്ഷ്യസ്ഥാനം: {name}',
+      meNext: '🚚 അടുത്ത delivery: {name}',
+      meLeft: '📦 ആകെ ബാക്കി delivery: {n} (അടുത്തത് ഉൾപ്പെടെ)'
     }
   };
 
@@ -169,6 +181,7 @@
     sub: document.getElementById('vSub'),
     eta: document.getElementById('vEta'),
     dist: document.getElementById('vDist'),
+    left: document.getElementById('vLeft'),
     road: document.getElementById('vRoad'),
     map: document.getElementById('vMap')
   };
@@ -215,7 +228,7 @@
       el.title.textContent = S.offTitle;
       el.title.className = '';
       el.status.textContent = S.offText;
-      el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.road.textContent = '';
+      el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
       el.map.style.display = 'none';
       return;
     }
@@ -223,7 +236,7 @@
       el.title.textContent = S.doneTitle;
       el.title.className = 'big-done';
       el.status.textContent = node.stopName ? fmtT(S.stopLine, { name: node.stopName }) : '';
-      el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.road.textContent = '';
+      el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
       el.map.style.display = 'none';
       return;
     }
@@ -248,7 +261,26 @@
       el.dist.textContent = (dMeters != null) ? fmtT(S.distLine, { d: fmtDist(dMeters) }) : '';
       var etaLive = liveEtaMins(node, dMeters);
       el.eta.textContent = (etaLive != null) ? fmtT(S.eta, { m: etaLive }) : '';
-    } else { el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; }
+      el.left.textContent = '';
+    } else if(typeof node.nextLat === 'number' && typeof node.nextLng === 'number' &&
+              typeof dLat === 'number' && typeof dLng === 'number'){
+      /* v4.7: personal link DURING a run — the node also carries
+         the next stop, so the same delivery picture as a customer
+         link appears under the status line: next stop, live
+         distance to it, live ETA (the node's plan field here is
+         etaMin, not etaMins — liveEtaMins gets it under its usual
+         name), and how many deliveries are left in the run, the
+         next one included (meLeft says so, in every language). */
+      el.sub.textContent = node.nextName ? fmtT(S.meNext, { name: node.nextName }) : '';
+      var mMeters = distM({ lat: dLat, lng: dLng }, { lat: node.nextLat, lng: node.nextLng });
+      el.dist.textContent = fmtT(S.distLine, { d: fmtDist(mMeters) });
+      var mEta = liveEtaMins({
+        speedKmh: node.speedKmh,
+        etaMins: (typeof node.etaMins === 'number') ? node.etaMins : node.etaMin
+      }, mMeters);
+      el.eta.textContent = (mEta != null) ? fmtT(S.eta, { m: mEta }) : '';
+      el.left.textContent = (typeof node.remaining === 'number') ? fmtT(S.meLeft, { n: node.remaining }) : '';
+    } else { el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; }
     if(typeof dLat !== 'number' || typeof dLng !== 'number'){ el.map.style.display = 'none'; return; }
     ensureMap();
     if(!map) return;
