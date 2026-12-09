@@ -16,6 +16,8 @@
   #vDist{font-size:1.15rem;font-weight:600;margin:6px 0;color:#2b2b2b;}
   #vLeft{font-size:1.15rem;font-weight:600;margin:6px 0;color:#2b2b2b;}
   #vRoad{font-size:1.05rem;margin:6px 0;color:#555;min-height:1.2em;}
+  #vCurRoad{font-size:1.1rem;font-weight:600;margin:6px 0;color:#2b2b2b;}
+  #vVia{font-size:1.05rem;margin:6px 0;color:#555;}
   #vMap{height:56vh;min-height:300px;border-radius:14px;margin-top:12px;background:#e8e4e6;}
   .big-done{font-size:2rem;text-align:center;padding:38px 10px;line-height:1.4;}
   .driver-dot{width:20px;height:20px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.55);}
@@ -31,6 +33,8 @@
   <p id="vDist"></p>
   <p id="vLeft"></p>
   <p id="vRoad"></p>
+  <p id="vCurRoad"></p>
+  <p id="vVia"></p>
   <div id="vMap" style="display:none;"></div>
 </div>
 
@@ -57,7 +61,9 @@
       distLine: '📏 আর {d} বাকি',
       stopLine: '📦 গন্তব্য: {name}',
       meNext: '🚚 পরের delivery: {name}',
-      meLeft: '📦 মোট বাকি delivery: {n}টা (পরেরটা সহ)'
+      meLeft: '📦 মোট বাকি delivery: {n}টা (পরেরটা সহ)',
+      curRoad: '🛣 এখন এই রাস্তায়: {road}',
+      viaRoad: 'আসছে: {road} দিয়ে'
     },
     en: {
       offTitle: 'This link is closed now',
@@ -73,7 +79,9 @@
       distLine: '📏 {d} to go',
       stopLine: '📦 Destination: {name}',
       meNext: '🚚 Next delivery: {name}',
-      meLeft: '📦 Total deliveries left: {n} (including the next one)'
+      meLeft: '📦 Total deliveries left: {n} (including the next one)',
+      curRoad: '🛣 Current road: {road}',
+      viaRoad: 'Coming via: {road}'
     },
     ar: {
       offTitle: 'هذا الرابط مغلق الآن',
@@ -89,7 +97,9 @@
       distLine: '📏 تبقّى {d}',
       stopLine: '📦 الوجهة: {name}',
       meNext: '🚚 التوصيلة التالية: {name}',
-      meLeft: '📦 إجمالي التوصيلات المتبقية: {n} (تشمل التالية)'
+      meLeft: '📦 إجمالي التوصيلات المتبقية: {n} (تشمل التالية)',
+      curRoad: '🛣 الطريق الحالي: {road}',
+      viaRoad: 'قادم عبر: {road}'
     },
     hi: {
       offTitle: 'यह link अब बंद है',
@@ -105,7 +115,9 @@
       distLine: '📏 अभी {d} बाकी',
       stopLine: '📦 गंतव्य: {name}',
       meNext: '🚚 अगली delivery: {name}',
-      meLeft: '📦 कुल बची delivery: {n} (अगली वाली समेत)'
+      meLeft: '📦 कुल बची delivery: {n} (अगली वाली समेत)',
+      curRoad: '🛣 अभी इस सड़क पर: {road}',
+      viaRoad: 'आ रहा है: {road} से'
     },
     ml: {
       offTitle: 'ഈ link ഇപ്പോൾ അടച്ചിരിക്കുന്നു',
@@ -121,7 +133,9 @@
       distLine: '📏 ഇനി {d} ബാക്കി',
       stopLine: '📦 ലക്ഷ്യസ്ഥാനം: {name}',
       meNext: '🚚 അടുത്ത delivery: {name}',
-      meLeft: '📦 ആകെ ബാക്കി delivery: {n} (അടുത്തത് ഉൾപ്പെടെ)'
+      meLeft: '📦 ആകെ ബാക്കി delivery: {n} (അടുത്തത് ഉൾപ്പെടെ)',
+      curRoad: '🛣 ഇപ്പോൾ ഈ റോഡിൽ: {road}',
+      viaRoad: 'വരുന്നത്: {road} വഴി'
     }
   };
 
@@ -183,9 +197,12 @@
     dist: document.getElementById('vDist'),
     left: document.getElementById('vLeft'),
     road: document.getElementById('vRoad'),
+    curRoad: document.getElementById('vCurRoad'),
+    via: document.getElementById('vVia'),
     map: document.getElementById('vMap')
   };
   var map = null, driverMk = null, stopMk = null, mapFitted = false, lastRoadPos = null;
+  var routeLine = null, routeAnchor = null, routeDestKey = null, routeSeq = 0;
 
   function ensureMap(){
     if(map || typeof L === 'undefined') return;
@@ -218,6 +235,102 @@
       .catch(function(){ /* road name is a bonus — omit silently */ });
   }
 
+  /* Route line (food-delivery style): the DRIVING route from the
+     driver to the destination, via the free OSRM demo server. The
+     route is re-fetched ONLY when the driver has moved >100 m from
+     the position the current route was drawn for, or the
+     destination changes — the 5 s poll never hammers OSRM. If OSRM
+     fails or answers nonsense, a straight dashed line is drawn
+     instead: the customer always sees a line. The same refresh also
+     updates the driver's CURRENT road line (from the reverse
+     geocode's road field only) and the "coming via" line (the
+     longest named step of the OSRM route, when it has one). */
+  function destKeyOf(p){ return p.lat.toFixed(6) + ',' + p.lng.toFixed(6); }
+  function setRouteLine(latlngs, dashed){
+    if(!map || typeof L === 'undefined') return;
+    if(routeLine){ try{ map.removeLayer(routeLine); }catch(e){} routeLine = null; }
+    routeLine = L.polyline(latlngs, dashed
+      ? { color: '#2563eb', weight: 5, dashArray: '8 8' }
+      : { color: '#2563eb', weight: 5 }).addTo(map);
+  }
+  function clearRoute(){
+    routeSeq++;
+    if(routeLine && map){ try{ map.removeLayer(routeLine); }catch(e){} }
+    routeLine = null; routeAnchor = null; routeDestKey = null;
+    el.curRoad.textContent = ''; el.via.textContent = '';
+  }
+  function viaRoadOf(j){
+    try{
+      var steps = (j.routes[0].legs && j.routes[0].legs[0] && j.routes[0].legs[0].steps) || [];
+      var best = '', bestD = -1;
+      for(var i = 0; i < steps.length; i++){
+        var nm = (steps[i] && steps[i].name) ? String(steps[i].name).trim() : '';
+        var d = (steps[i] && typeof steps[i].distance === 'number') ? steps[i].distance : 0;
+        if(nm && d > bestD){ best = nm; bestD = d; }
+      }
+      return best;
+    }catch(e){ return ''; }
+  }
+  function safeFetch(url, opts){
+    if(typeof fetch !== 'function') return null;
+    try{
+      var p = opts ? fetch(url, opts) : fetch(url);
+      return (p && typeof p.then === 'function') ? p : null;
+    }catch(e){ return null; }
+  }
+  function refreshRoute(dPos, dest, S, lang){
+    var seq = ++routeSeq;
+    routeAnchor = { lat: dPos.lat, lng: dPos.lng };
+    routeDestKey = destKeyOf(dest);
+    /* Current road — the reverse geocode's road field specifically;
+       the area line above (maybeRoad) keeps its own behaviour. */
+    var rp = safeFetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + dPos.lat +
+      '&lon=' + dPos.lng + '&zoom=17&addressdetails=1&accept-language=' + encodeURIComponent(lang),
+      { headers: { 'Accept': 'application/json' } });
+    if(rp){
+      rp.then(function(r){ return r.json(); })
+        .then(function(j){
+          if(seq !== routeSeq) return;
+          var road = (j && j.address && j.address.road) ? String(j.address.road) : '';
+          el.curRoad.textContent = road ? fmtT(S.curRoad, { road: road }) : '';
+        })
+        .catch(function(){ /* current road is a bonus — omit silently */ });
+    }
+    var op = safeFetch('https://router.project-osrm.org/route/v1/driving/' +
+      dPos.lng + ',' + dPos.lat + ';' + dest.lng + ',' + dest.lat +
+      '?overview=full&geometries=geojson&steps=true');
+    if(!op){
+      setRouteLine([[dPos.lat, dPos.lng], [dest.lat, dest.lng]], true);
+      el.via.textContent = '';
+      return;
+    }
+    op.then(function(r){ return r.json(); })
+      .then(function(j){
+        if(seq !== routeSeq) return;
+        var coords = (j && j.code === 'Ok' && j.routes && j.routes[0] && j.routes[0].geometry &&
+          j.routes[0].geometry.coordinates) || null;
+        if(coords && coords.length > 1){
+          var pts = [];
+          for(var i = 0; i < coords.length; i++) pts.push([coords[i][1], coords[i][0]]);
+          setRouteLine(pts, false);
+          var via = viaRoadOf(j);
+          el.via.textContent = via ? fmtT(S.viaRoad, { road: via }) : '';
+        } else {
+          setRouteLine([[dPos.lat, dPos.lng], [dest.lat, dest.lng]], true);
+          el.via.textContent = '';
+        }
+      })
+      .catch(function(){
+        if(seq !== routeSeq) return;
+        setRouteLine([[dPos.lat, dPos.lng], [dest.lat, dest.lng]], true);
+        el.via.textContent = '';
+      });
+  }
+  function maybeRoute(dPos, dest, S, lang){
+    if(routeAnchor && routeDestKey === destKeyOf(dest) && distM(dPos, routeAnchor) <= 100) return;
+    refreshRoute(dPos, dest, S, lang);
+  }
+
   function render(node){
     var lang = pickLang(node);
     var S = STR[lang];
@@ -230,6 +343,7 @@
       el.status.textContent = S.offText;
       el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
       el.map.style.display = 'none';
+      clearRoute();
       return;
     }
     if(state === 'done'){
@@ -238,6 +352,7 @@
       el.status.textContent = node.stopName ? fmtT(S.stopLine, { name: node.stopName }) : '';
       el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
       el.map.style.display = 'none';
+      clearRoute();
       return;
     }
     /* live */
@@ -286,6 +401,9 @@
     if(!map) return;
     el.map.style.display = 'block';
     var dPos = { lat: dLat, lng: dLng };
+    var destPos = null;
+    if(isDel && typeof node.stopLat === 'number' && typeof node.stopLng === 'number') destPos = { lat: node.stopLat, lng: node.stopLng };
+    else if(!isDel && typeof node.nextLat === 'number' && typeof node.nextLng === 'number') destPos = { lat: node.nextLat, lng: node.nextLng };
     if(!driverMk){ driverMk = L.marker([dLat, dLng], { icon: driverIcon() }).addTo(map); }
     else driverMk.setLatLng([dLat, dLng]);
     if(isDel && typeof node.stopLat === 'number' && typeof node.stopLng === 'number'){
@@ -299,6 +417,7 @@
         catch(e){ map.setView([dLat, dLng], 14); }
       } else map.setView([dLat, dLng], 15);
     }
+    if(destPos) maybeRoute(dPos, destPos, S, lang); else clearRoute();
     maybeRoad(dPos, lang);
   }
 
@@ -315,7 +434,7 @@
       .catch(function(){ /* network hiccup: keep showing the last state */ });
   }
 
-  window.NoorViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins };
+  window.NoorViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, hasRoute: function(){ return !!routeLine; } };
   poll();
   setInterval(poll, 5000);
 })();
