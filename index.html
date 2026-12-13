@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Live location</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="maplibre-gl.css" />
 <style>
   *{box-sizing:border-box;}
   body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fdf6f9;color:#2b2b2b;}
@@ -18,7 +18,19 @@
   #vRoad{font-size:1.05rem;margin:6px 0;color:#555;min-height:1.2em;}
   #vCurRoad{font-size:1.1rem;font-weight:600;margin:6px 0;color:#2b2b2b;}
   #vVia{font-size:1.05rem;margin:6px 0;color:#555;}
-  #vMap{height:56vh;min-height:300px;border-radius:14px;margin-top:12px;background:#e8e4e6;}
+  #vMap{height:56vh;min-height:300px;border-radius:14px;margin-top:12px;background:#e8e4e6;position:relative;overflow:hidden;}
+  /* v5.0: same map + controls as HK viewer */
+  .hk-marker{position:absolute;left:0;top:0;will-change:transform;background:none;border:none;cursor:pointer;}
+  .hk-marker .hk-default-pin{font-size:32px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));}
+  .maplibregl-popup-content{border-radius:14px;padding:14px;font-family:inherit;font-size:1rem;}
+  .maplibregl-popup-close-button{font-size:1.3rem;padding:2px 8px;}
+  .hk-map-ctls{position:absolute;right:12px;top:12px;z-index:20;display:flex;flex-direction:column;gap:10px;}
+  .hk-ctl{width:48px;height:48px;border-radius:50%;border:none;background:#fff;color:#173a35;font-size:26px;font-weight:700;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;}
+  .hk-ctl:active{background:#e3effa;}
+  .hk-ctl .hk-compass-needle{display:block;font-size:24px;transition:transform .2s ease;}
+  .hk-ctl-live{width:56px;height:56px;background:#1a73e8;color:#fff;font-size:26px;}
+  .hk-ctl-live.hk-off{background:#fff;color:#1a73e8;}
+  .hk-ctl-live:active{background:#1557b0;color:#fff;}
   .big-done{font-size:2rem;text-align:center;padding:38px 10px;line-height:1.4;}
   .driver-dot{width:20px;height:20px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.55);}
   .driver-car{width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid #2563eb;box-shadow:0 0 8px rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-size:19px;line-height:1;}
@@ -99,7 +111,505 @@
   </div>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="maplibre-gl.js"></script>
+<script>
+      /* v5.0 MAP ENGINE (same as HK): MapLibre GL (bundled locally — no CDN, so
+         the map engine itself works with poor signal; only the OSM
+         tiles need data, exactly as before). The page's map code was
+         written against a small slice of the Leaflet API (map /
+         marker / divIcon / polyline / layerGroup / popup). This
+         compatibility layer provides that same slice on top of
+         MapLibre, so every existing pin, route line, popup and
+         delivery flow keeps working unchanged — while the camera
+         gains what Leaflet could not do: heading-up rotation and a
+         tilted road-ahead navigation view (Google-Maps-like UX on
+         free OpenStreetMap data).
+         Zoom note: MapLibre zoom = Leaflet zoom - 1 for the same
+         scale (512px vs 256px tiles); the layer converts, so all
+         existing zoom numbers keep their old meaning. */
+      (function(){
+        if(typeof maplibregl === 'undefined') return; /* initMap shows the fallback */
+        var lineSeq = 0;
+        function toLngLat(latlng){
+          if(Array.isArray(latlng)) return [latlng[1], latlng[0]];
+          return [latlng.lng, latlng.lat];
+        }
+        function MapWrap(id){
+          var self = this;
+          this.handlers = { click: [], popupopen: [] };
+          this.currentPopup = null;
+          this.hkOnGesture = null;
+          this.hkOnRotate = null; /* v2.0: bearing changed */
+          this.gl = new maplibregl.Map({
+            container: id,
+            style: { version: 8, sources: {}, layers: [
+              { id: 'hk-bg', type: 'background', paint: { 'background-color': '#e9e5db' } }
+            ] },
+            center: [55.35, 25.27], zoom: 9,
+            maxZoom: 19, minZoom: 3, maxPitch: 60,
+            attributionControl: false,
+            dragRotate: true, touchPitch: true,
+            fadeDuration: 80, collectResourceTiming: false
+          });
+          this.gl.touchZoomRotate.enableRotation();
+          this.loaded = false;
+          this.pending = [];
+          this.gl.on('load', function(){
+            self.loaded = true;
+            var q = self.pending; self.pending = [];
+            q.forEach(function(fn){ try{ fn(); }catch(e){} });
+          });
+          this.gl.on('click', function(e){
+            var ev = { latlng: { lat: e.lngLat.lat, lng: e.lngLat.lng } };
+            self.handlers.click.forEach(function(fn){ try{ fn(ev); }catch(err){} });
+          });
+          ['dragstart','zoomstart','rotatestart','pitchstart'].forEach(function(evName){
+            self.gl.on(evName, function(e){
+              if(e && e.originalEvent && typeof self.hkOnGesture === 'function'){
+                try{ self.hkOnGesture(evName); }catch(err){}
+              }
+            });
+          });
+          this.gl.on('rotate', function(){
+            if(typeof self.hkOnRotate === 'function'){
+              try{ self.hkOnRotate(self.hkBearing()); }catch(err){}
+            }
+          });
+        }
+        MapWrap.prototype.whenLoaded = function(fn){
+          if(this.loaded) fn(); else this.pending.push(fn);
+        };
+        MapWrap.prototype.on = function(ev, fn){
+          if(this.handlers[ev]) this.handlers[ev].push(fn);
+          return this;
+        };
+        MapWrap.prototype.setView = function(latlng, zoom){
+          try{ this.gl.jumpTo({ center: toLngLat(latlng), zoom: (zoom || 15) - 1,
+            bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } }); }catch(e){}
+          return this;
+        };
+        MapWrap.prototype.flyTo = function(latlng, zoom, opts){
+          var dur = (opts && opts.duration) ? opts.duration * 1000 : 700;
+          try{
+            if(this.loaded) this.gl.flyTo({ center: toLngLat(latlng), zoom: (zoom || 16) - 1,
+              bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: dur, essential: true });
+            else this.setView(latlng, zoom);
+          }catch(e){ this.setView(latlng, zoom); }
+          return this;
+        };
+        MapWrap.prototype.getZoom = function(){
+          try{ return this.gl.getZoom() + 1; }catch(e){ return 15; }
+        };
+        MapWrap.prototype.fitBounds = function(bounds, opts){
+          if(!bounds) return this;
+          var b = bounds;
+          if(Array.isArray(bounds)){ /* Leaflet [[lat,lng],[lat,lng]] form */
+            var lats = bounds.map(function(p){ return Array.isArray(p) ? p[0] : p.lat; });
+            var lngs = bounds.map(function(p){ return Array.isArray(p) ? p[1] : p.lng; });
+            b = { west: Math.min.apply(null, lngs), east: Math.max.apply(null, lngs),
+                  south: Math.min.apply(null, lats), north: Math.max.apply(null, lats) };
+          }
+          var pad = 34;
+          if(opts && opts.padding) pad = Array.isArray(opts.padding) ? Math.max(opts.padding[0], opts.padding[1]) : opts.padding;
+          try{
+            this.gl.fitBounds([[b.west, b.south], [b.east, b.north]],
+              { padding: pad, duration: 600, bearing: 0, pitch: 0, essential: true });
+          }catch(e){}
+          return this;
+        };
+        MapWrap.prototype.getCenter = function(){
+          try{ var c = this.gl.getCenter(); return { lat: c.lat, lng: c.lng }; }
+          catch(e){ return { lat: 25.27, lng: 55.35 }; }
+        };
+        MapWrap.prototype.hkNorthUp = function(){
+          var c = this.getCenter();
+          this.hkEaseCamera({ lat: c.lat, lng: c.lng, zoom: this.gl.getZoom(),
+            bearing: 0, pitch: 0, paddingTop: 0, duration: 500 });
+        };
+        MapWrap.prototype.invalidateSize = function(){
+          try{ this.gl.resize(); }catch(e){}
+          return this;
+        };
+        MapWrap.prototype.closePopup = function(){
+          if(this.currentPopup){ try{ this.currentPopup.remove(); }catch(e){} this.currentPopup = null; }
+          return this;
+        };
+        MapWrap.prototype.removeLayer = function(layer){
+          if(!layer) return this;
+          try{ layer._removeFrom(this); }catch(e){}
+          return this;
+        };
+        /* Navigation camera (MapLibre zoom terms): smooth ease to a
+           heading-up, tilted view. paddingTop pushes the truck to
+           the lower part of the frame so the road ahead fills the
+           screen, like Google Maps navigation. */
+        MapWrap.prototype.hkEaseCamera = function(cam){
+          try{
+            this.gl.easeTo({
+              center: [cam.lng, cam.lat], zoom: cam.zoom,
+              bearing: cam.bearing || 0, pitch: cam.pitch || 0,
+              padding: { top: cam.paddingTop || 0, bottom: 0, left: 0, right: 0 },
+              duration: cam.duration || 900, essential: true
+            });
+          }catch(e){}
+        };
+        MapWrap.prototype.hkZoomBy = function(delta){
+          try{ this.gl.easeTo({ zoom: this.gl.getZoom() + delta, duration: 300, essential: true }); }catch(e){}
+        };
+        MapWrap.prototype.hkBearing = function(){
+          try{ return (typeof this.gl.getBearing === 'function') ? this.gl.getBearing() : 0; }catch(e){ return 0; }
+        };
+        MapWrap.prototype.hkHeight = function(){
+          try{ return this.gl.getContainer().clientHeight || 380; }catch(e){ return 380; }
+        };
+
+        function TileLayer(url, opts){
+          this.url = url; this.opts = opts || {};
+          this.handlers = { tileload: [], tileerror: [] };
+        }
+        TileLayer.prototype.on = function(ev, fn){
+          if(this.handlers[ev]) this.handlers[ev].push(fn);
+          return this;
+        };
+        TileLayer.prototype.addTo = function(map){
+          var self = this;
+          map.whenLoaded(function(){
+            if(!map.gl.getSource('hk-osm')){
+              map.gl.addSource('hk-osm', {
+                type: 'raster', tiles: [self.url], tileSize: 256,
+                maxzoom: self.opts.maxZoom || 18,
+                attribution: '© OpenStreetMap contributors'
+              });
+              map.gl.addLayer({ id: 'hk-osm-layer', type: 'raster', source: 'hk-osm' });
+            }
+          });
+          map.gl.on('error', function(e){
+            if(e && e.sourceId === 'hk-osm'){
+              self.handlers.tileerror.forEach(function(fn){ try{ fn(e); }catch(err){} });
+            }
+          });
+          map.gl.on('sourcedata', function(e){
+            if(e && e.sourceId === 'hk-osm' && e.isSourceLoaded){
+              self.handlers.tileload.forEach(function(fn){ try{ fn(e); }catch(err){} });
+            }
+          });
+          return this;
+        };
+        TileLayer.prototype._removeFrom = function(){};
+
+        function Marker(latlng, opts){
+          this.latlng = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
+          this.opts = opts || {};
+          this.map = null; this.group = null; this.popupHtml = null; this.popup = null;
+          this.rotation = null; /* v2.0: truck facing, deg clockwise from north */
+          this.el = document.createElement('div');
+          this.el.className = 'hk-marker';
+          if(this.opts.interactive === false) this.el.style.pointerEvents = 'none';
+          if(typeof this.opts.zIndexOffset === 'number') this.el.style.zIndex = String(500 + this.opts.zIndexOffset);
+          this._renderIcon();
+          this.clickHandlers = [];
+          var self = this;
+          this.el.addEventListener('click', function(ev){
+            /* A tap ON a pin is for the pin, never a map tap that
+               drops a new draft underneath it (old behaviour). */
+            ev.stopPropagation();
+            self.clickHandlers.forEach(function(fn){ try{ fn(); }catch(e){} });
+            if(self.popupHtml) self.openPopup();
+          });
+          this.glMarker = null;
+        }
+        Marker.prototype._renderIcon = function(){
+          var icon = this.opts.icon;
+          /* v1.9: NEVER wipe MapLibre's own classes. MapLibre puts
+             'maplibregl-marker' (position:absolute;left:0;top:0) on
+             this element; the old className assignment deleted it
+             on the dot<->truck icon swap, so the truck fell into
+             normal flow and rendered at the map's left edge, off
+             the road and off the route line (Jahid, 2026-12-11). */
+          var keep = [];
+          if(this.el.classList){
+            for(var i = 0; i < this.el.classList.length; i++){
+              var c = this.el.classList[i];
+              if(c.indexOf('maplibregl-') === 0) keep.push(c);
+            }
+          }
+          if(icon && icon.html){
+            this.el.innerHTML = icon.html;
+            this.el.className = 'hk-marker' + (icon.className ? ' ' + icon.className : '') +
+              (keep.length ? ' ' + keep.join(' ') : '');
+          } else {
+            this.el.innerHTML = '<div class="hk-default-pin">📍</div>';
+            this.el.className = 'hk-marker' + (keep.length ? ' ' + keep.join(' ') : '');
+          }
+          this._applyRotation();
+        };
+        /* v2.0: rotate ONLY the inner truck glyph (badge circle
+           stays put); callers pass heading - mapBearing so the
+           front points along the road in follow, north and free
+           modes alike. Shortest-arc so it never spins the long way. */
+        Marker.prototype._applyRotation = function(){
+          if(this.rotation == null || !this.el.querySelector) return;
+          var rot = this.el.querySelector('.hk-truck-rot, .noor-car-rot');
+          if(rot) rot.style.transform = 'rotate(' + this.rotation + 'deg)';
+        };
+        Marker.prototype.setRotation = function(deg){
+          if(typeof deg !== 'number' || !isFinite(deg)) return this;
+          var next = ((deg % 360) + 360) % 360;
+          if(this.rotation != null){
+            var diff = ((next - this.rotation + 540) % 360) - 180;
+            next = this.rotation + diff;
+          }
+          this.rotation = next;
+          this._applyRotation();
+          return this;
+        };
+        Marker.prototype._ensureGl = function(){
+          if(this.glMarker || !this.map) return;
+          var anchor = (this.opts.icon && this.opts.icon.html) ? 'center' : 'bottom';
+          this.glMarker = new maplibregl.Marker({ element: this.el, anchor: anchor })
+            .setLngLat([this.latlng.lng, this.latlng.lat])
+            .addTo(this.map.gl);
+        };
+        Marker.prototype.addTo = function(target){
+          if(target && target.isLayerGroup){
+            this.group = target;
+            target.markers.push(this);
+            if(target.map){ this.map = target.map; this._ensureGl(); }
+          } else {
+            this.map = target;
+            this._ensureGl();
+          }
+          return this;
+        };
+        Marker.prototype.on = function(ev, fn){
+          if(ev === 'click' && typeof fn === 'function') this.clickHandlers.push(fn);
+          return this;
+        };
+        Marker.prototype.setLatLng = function(latlng){
+          this.latlng = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
+          if(this.glMarker) this.glMarker.setLngLat([this.latlng.lng, this.latlng.lat]);
+          return this;
+        };
+        Marker.prototype.setIcon = function(icon){
+          this.opts.icon = icon;
+          this._renderIcon();
+          return this;
+        };
+        Marker.prototype.bindPopup = function(html){
+          this.popupHtml = html;
+          return this;
+        };
+        Marker.prototype.openPopup = function(){
+          if(!this.map || !this.popupHtml) return this;
+          var map = this.map;
+          map.closePopup();
+          var popup = new maplibregl.Popup({ closeButton: true, maxWidth: '320px', offset: 24 })
+            .setLngLat([this.latlng.lng, this.latlng.lat])
+            .setHTML(this.popupHtml)
+            .addTo(map.gl);
+          this.popup = popup;
+          map.currentPopup = popup;
+          popup.on('close', function(){
+            if(map.currentPopup === popup) map.currentPopup = null;
+          });
+          map.handlers.popupopen.forEach(function(fn){ try{ fn(); }catch(e){} });
+          return this;
+        };
+        Marker.prototype._removeFrom = function(){
+          if(this.popup){ try{ this.popup.remove(); }catch(e){} this.popup = null; }
+          if(this.glMarker){ try{ this.glMarker.remove(); }catch(e){} this.glMarker = null; }
+          if(this.group){
+            var i = this.group.markers.indexOf(this);
+            if(i >= 0) this.group.markers.splice(i, 1);
+            this.group = null;
+          }
+          this.map = null;
+        };
+
+        function Line(latlngs, opts){
+          this.id = 'hk-line-' + (++lineSeq);
+          this.coords = (latlngs || []).map(function(p){
+            return Array.isArray(p) ? [p[1], p[0]] : [p.lng, p.lat];
+          });
+          this.opts = opts || {};
+          this.map = null;
+        }
+        Line.prototype.addTo = function(map){
+          this.map = map;
+          var self = this;
+          map.whenLoaded(function(){
+            if(self.map !== map) return;
+            if(map.gl.getSource(self.id)) return;
+            map.gl.addSource(self.id, { type: 'geojson', data: {
+              type: 'Feature', geometry: { type: 'LineString', coordinates: self.coords }
+            } });
+            var paint = {
+              'line-color': self.opts.color || '#1a73e8',
+              'line-width': self.opts.weight || 5,
+              'line-opacity': (typeof self.opts.opacity === 'number') ? self.opts.opacity : 0.9
+            };
+            if(self.opts.dashArray){
+              paint['line-dasharray'] = String(self.opts.dashArray).split(/\s+/).map(Number);
+            }
+            map.gl.addLayer({ id: self.id, type: 'line', source: self.id,
+              layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: paint });
+          });
+          return this;
+        };
+        /* v1.9: move an existing line without recreating it — the
+           delivery route line is re-anchored to the truck on every
+           fix so it always starts where he actually is. */
+        Line.prototype.setLatLngs = function(latlngs){
+          this.coords = (latlngs || []).map(function(p){
+            return Array.isArray(p) ? [p[1], p[0]] : [p.lng, p.lat];
+          });
+          var self = this, map = this.map;
+          if(!map) return this;
+          map.whenLoaded(function(){
+            if(self.map !== map) return;
+            try{
+              var src = map.gl.getSource(self.id);
+              if(src && typeof src.setData === 'function'){
+                src.setData({ type: 'Feature',
+                  geometry: { type: 'LineString', coordinates: self.coords } });
+              }
+            }catch(e){}
+          });
+          return this;
+        };
+        Line.prototype.getBounds = function(){
+          var west = 180, east = -180, south = 90, north = -90;
+          this.coords.forEach(function(c){
+            if(c[0] < west) west = c[0];
+            if(c[0] > east) east = c[0];
+            if(c[1] < south) south = c[1];
+            if(c[1] > north) north = c[1];
+          });
+          if(west > east){ west = 55.0; east = 55.7; south = 25.0; north = 25.5; }
+          var b = { west: west, east: east, south: south, north: north };
+          b.pad = function(f){
+            var dx = (b.east - b.west) * (f || 0), dy = (b.north - b.south) * (f || 0);
+            var out = { west: b.west - dx, east: b.east + dx, south: b.south - dy, north: b.north + dy };
+            out.pad = b.pad;
+            return out;
+          };
+          return b;
+        };
+        Line.prototype._removeFrom = function(map){
+          var m = map || this.map;
+          this.map = null;
+          if(!m) return;
+          var id = this.id;
+          m.whenLoaded(function(){
+            try{ if(m.gl.getLayer(id)) m.gl.removeLayer(id); }catch(e){}
+            try{ if(m.gl.getSource(id)) m.gl.removeSource(id); }catch(e){}
+          });
+        };
+
+        function LayerGroup(){
+          this.isLayerGroup = true;
+          this.markers = [];
+          this.map = null;
+        }
+        LayerGroup.prototype.addTo = function(map){
+          this.map = map;
+          var self = this;
+          this.markers.forEach(function(mk){ mk.map = map; mk._ensureGl(); });
+          return this;
+        };
+        LayerGroup.prototype.removeLayer = function(marker){
+          if(marker) marker._removeFrom();
+          return this;
+        };
+        LayerGroup.prototype._removeFrom = function(){
+          this.markers.slice().forEach(function(mk){ mk._removeFrom(); });
+          this.map = null;
+        };
+
+        /* GeoJSON overlay (E11/E311/E611 highway highlights):
+           every LineString/MultiLineString becomes a Line layer. */
+        function GeoJsonLayer(data, opts){
+          this.data = data; this.opts = opts || {}; this.lines = []; this.map = null;
+        }
+        GeoJsonLayer.prototype.addTo = function(map){
+          this.map = map;
+          var style = (typeof this.opts.style === 'function') ? this.opts.style() : (this.opts.style || {});
+          var geoms = [];
+          function collect(g){
+            if(!g) return;
+            if(g.type === 'LineString') geoms.push(g.coordinates);
+            else if(g.type === 'MultiLineString') g.coordinates.forEach(function(c){ geoms.push(c); });
+            else if(g.type === 'GeometryCollection') (g.geometries || []).forEach(collect);
+          }
+          var d = this.data || {};
+          if(d.type === 'FeatureCollection') (d.features || []).forEach(function(f){ collect(f.geometry); });
+          else if(d.type === 'Feature') collect(d.geometry);
+          else collect(d);
+          var self = this;
+          geoms.forEach(function(coords){
+            var latlngs = coords.map(function(c){ return [c[1], c[0]]; });
+            self.lines.push(new Line(latlngs, style).addTo(map));
+          });
+          return this;
+        };
+        GeoJsonLayer.prototype._removeFrom = function(map){
+          this.lines.forEach(function(l){ l._removeFrom(map); });
+          this.lines = []; this.map = null;
+        };
+        function latLngBounds(latlngs){
+          var west = 180, east = -180, south = 90, north = -90;
+          (latlngs || []).forEach(function(p){
+            var lat = Array.isArray(p) ? p[0] : p.lat, lng = Array.isArray(p) ? p[1] : p.lng;
+            if(lng < west) west = lng; if(lng > east) east = lng;
+            if(lat < south) south = lat; if(lat > north) north = lat;
+          });
+          var b = { west: west, east: east, south: south, north: north };
+          b.pad = function(f){
+            var dx = (b.east - b.west) * (f || 0), dy = (b.north - b.south) * (f || 0);
+            var out = { west: b.west - dx, east: b.east + dx, south: b.south - dy, north: b.north + dy };
+            out.pad = b.pad; return out;
+          };
+          return b;
+        }
+        /* Big round controls (same as HK viewer): + / - / compass
+           (needle turns, tap = north-up) / blue live button. */
+        function addControls(map, container, handlers){
+          handlers = handlers || {};
+          var wrap = document.createElement('div');
+          wrap.className = 'hk-map-ctls';
+          function btn(cls, html, title){
+            var b = document.createElement('button');
+            b.type = 'button'; b.className = 'hk-ctl' + (cls ? ' ' + cls : '');
+            b.innerHTML = html; b.title = title; b.setAttribute('aria-label', title);
+            wrap.appendChild(b); return b;
+          }
+          var zin = btn('', '+', 'Zoom in');
+          var zout = btn('', '−', 'Zoom out');
+          var comp = btn('', '<span class="hk-compass-needle">🧭</span>', 'North up');
+          var live = btn('hk-ctl-live', '◎', handlers.liveTitle || 'Back to live location');
+          zin.addEventListener('click', function(){ map.hkZoomBy(1); });
+          zout.addEventListener('click', function(){ map.hkZoomBy(-1); });
+          comp.addEventListener('click', function(){ map.hkNorthUp(); });
+          live.addEventListener('click', function(){ if(typeof handlers.onLive === 'function') handlers.onLive(); });
+          container.appendChild(wrap);
+          var needle = comp.querySelector('.hk-compass-needle');
+          return { el: wrap, liveBtn: live,
+            setBearing: function(b){ if(needle) needle.style.transform = 'rotate(' + (-(b || 0)) + 'deg)'; },
+            setLiveOn: function(on){ live.classList.toggle('hk-off', !on); } };
+        }
+        window.NoorMapUI = { addControls: addControls };
+        window.L = {
+          map: function(id){ return new MapWrap(id); },
+          tileLayer: function(url, opts){ return new TileLayer(url, opts); },
+          marker: function(latlng, opts){ return new Marker(latlng, opts); },
+          divIcon: function(opts){ return opts || {}; },
+          polyline: function(latlngs, opts){ return new Line(latlngs, opts); },
+          layerGroup: function(){ return new LayerGroup(); },
+          geoJSON: function(data, opts){ return new GeoJsonLayer(data, opts); },
+          latLngBounds: latLngBounds
+        };
+      })();
+    </script>
 <script>
 (function(){
   'use strict';
@@ -273,6 +783,7 @@
     map: document.getElementById('vMap')
   };
   var map = null, driverMk = null, stopMk = null, mapFitted = false, lastRoadPos = null;
+  var mapCtls = null, followTruck = true, lastDriverPos = null, lastFollowPos = null; /* v5.0 HK-style follow */
   var driverMkCar = false; /* v4.8: is the driver marker currently the delivery car? */
   var routeLine = null, routeAnchor = null, routeDestKey = null, routeSeq = 0;
 
@@ -284,6 +795,28 @@
       maxZoom: 18,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
     }).addTo(map);
+    if(window.NoorMapUI){
+      mapCtls = NoorMapUI.addControls(map, el.map, {
+        liveTitle: 'Back to the delivery car',
+        onLive: function(){
+          followTruck = true;
+          if(lastDriverPos){
+            lastFollowPos = { lat: lastDriverPos.lat, lng: lastDriverPos.lng };
+            map.hkEaseCamera({ lat: lastDriverPos.lat, lng: lastDriverPos.lng,
+              zoom: Math.max(map.gl.getZoom(), 14), bearing: map.hkBearing(), pitch: 0, duration: 600 });
+          }
+          if(mapCtls) mapCtls.setLiveOn(true);
+        }
+      });
+      mapCtls.setLiveOn(followTruck);
+    }
+    map.hkOnGesture = function(){
+      if(followTruck){ followTruck = false; if(mapCtls) mapCtls.setLiveOn(false); }
+    };
+    map.hkOnRotate = function(b){
+      if(mapCtls) mapCtls.setBearing(b);
+      if(typeof noorFaceCar === 'function') noorFaceCar();
+    };
   }
   function driverIcon(hasDest){
     /* v4.8: whenever this view has a destination (a customer stop,
@@ -324,9 +857,15 @@
      geocode's road field only) and the "coming via" line (the
      longest named step of the OSRM route, when it has one). */
   function destKeyOf(p){ return p.lat.toFixed(6) + ',' + p.lng.toFixed(6); }
+  var routeDashed = null;
   function setRouteLine(latlngs, dashed){
     if(!map || typeof L === 'undefined') return;
+    /* v5.0: redraw in place (line always starts at the car) */
+    if(routeLine && routeDashed === !!dashed && typeof routeLine.setLatLngs === 'function'){
+      routeLine.setLatLngs(latlngs); return;
+    }
     if(routeLine){ try{ map.removeLayer(routeLine); }catch(e){} routeLine = null; }
+    routeDashed = !!dashed;
     routeLine = L.polyline(latlngs, dashed
       ? { color: '#2563eb', weight: 5, dashArray: '8 8' }
       : { color: '#2563eb', weight: 5 }).addTo(map);
@@ -510,12 +1049,19 @@
       if(!stopMk){ stopMk = L.marker([node.stopLat, node.stopLng], { icon: stopIcon() }).addTo(map); }
       else stopMk.setLatLng([node.stopLat, node.stopLng]);
     }
+    lastDriverPos = { lat: dLat, lng: dLng };
     if(!mapFitted){
       mapFitted = true;
+      lastFollowPos = { lat: dLat, lng: dLng };
       if(isDel && typeof node.stopLat === 'number'){
         try{ map.fitBounds([[dLat, dLng], [node.stopLat, node.stopLng]], { padding: [30, 30] }); }
         catch(e){ map.setView([dLat, dLng], 14); }
       } else map.setView([dLat, dLng], 15);
+    } else if(followTruck && (!lastFollowPos || distM(dPos, lastFollowPos) > 20)){
+      /* Follow the car (customer rotation kept); gesture pauses. */
+      lastFollowPos = { lat: dLat, lng: dLng };
+      map.hkEaseCamera({ lat: dLat, lng: dLng, zoom: map.gl.getZoom(),
+        bearing: map.hkBearing(), pitch: 0, duration: 900 });
     }
     if(destPos) maybeRoute(dPos, destPos, S, lang); else clearRoute();
     maybeRoad(dPos, lang);
@@ -850,14 +1396,19 @@
       Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos((b.lng - a.lng) * rad);
     return (Math.atan2(y, x) / rad + 360) % 360;
   }
-  function noorSetCarHeading(deg){
-    if(typeof deg !== 'number' || !isFinite(deg)) return;
-    deg = ((deg % 360) + 360) % 360;
-    var delta = ((deg - noorCarAngle) % 360 + 540) % 360 - 180;
+    function noorFaceCar(){
+    if(noorCarHeading == null) return;
+    var bearing = (map && map.hkBearing) ? map.hkBearing() : 0;
+    var target = ((noorCarHeading - bearing) % 360 + 360) % 360;
+    var delta = ((target - noorCarAngle) % 360 + 540) % 360 - 180;
     noorCarAngle += delta;
-    noorCarHeading = deg;
     var rot = document.querySelector('#vMap .noor-car-rot');
     if(rot) rot.style.transform = 'rotate(' + noorCarAngle + 'deg)';
+  }
+  function noorSetCarHeading(deg){
+    if(typeof deg !== 'number' || !isFinite(deg)) return;
+    noorCarHeading = ((deg % 360) + 360) % 360;
+    noorFaceCar();
   }
   function noorUpdateCarHeading(node, dPos){
     if(node && typeof node.heading === 'number' && isFinite(node.heading)){
