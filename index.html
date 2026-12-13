@@ -23,12 +23,64 @@
   .driver-dot{width:20px;height:20px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.55);}
   .driver-car{width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid #2563eb;box-shadow:0 0 8px rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-size:19px;line-height:1;}
   .stop-pin{font-size:30px;line-height:30px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.4);}
+
+  /* v4.9 chat + feedback + pickup marker */
+  #noorChat{margin-top:16px;background:#fff;border:1px solid #cfe3de;border-radius:14px;padding:14px;}
+  #noorChatTitle{font-size:1.2rem;margin:0 0 10px;}
+  #noorChatList{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;padding:2px;}
+  .noor-chat-msg{max-width:82%;padding:8px 11px;border-radius:14px;font-size:.98rem;line-height:1.4;overflow-wrap:anywhere;}
+  .noor-chat-msg .ncm-who{display:block;font-size:.76rem;font-weight:700;opacity:.75;margin-bottom:2px;}
+  .noor-chat-msg .ncm-time{display:block;font-size:.72rem;opacity:.6;margin-top:3px;}
+  .noor-chat-msg .ncm-orig{display:block;font-size:.82em;opacity:.72;margin-top:3px;}
+  .ncm-me{align-self:flex-end;background:#0e7c66;color:#fff;border-end-end-radius:4px;}
+  .ncm-drv{align-self:flex-start;background:#eef3f1;border:1px solid #d5e2de;border-start-start-radius:4px;}
+  .noor-chat-sendrow{display:flex;gap:8px;margin-top:10px;}
+  #noorChatInput{flex:1;box-sizing:border-box;padding:12px;border:1.5px solid #b9cfd6;border-radius:10px;font-size:1rem;font-family:inherit;}
+  #noorChatSend{padding:12px 20px;border:none;border-radius:10px;font-weight:800;font-family:inherit;font-size:1rem;cursor:pointer;background:#0e7c66;color:#fff;}
+  #noorFeedback{margin:14px 0 4px;background:#fff;border:2px solid #0e7c66;border-radius:16px;padding:18px 14px;text-align:center;box-shadow:0 4px 18px rgba(14,124,102,.18);}
+  #noorFbTitle{font-size:1.35rem;margin:0 0 10px;}
+  #noorFbFaces{display:flex;justify-content:center;gap:4px;margin:6px 0 2px;}
+  .noor-fb-face{font-size:52px;line-height:1.15;background:none;border:none;cursor:pointer;padding:6px 5px;font-family:inherit;filter:grayscale(.55);opacity:.62;transition:transform .12s,opacity .12s,filter .12s;-webkit-tap-highlight-color:transparent;}
+  .noor-fb-face:active{transform:scale(1.18);filter:none;opacity:1;}
+  #noorFbComment{width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #b9cfd6;border-radius:10px;font-size:1rem;font-family:inherit;min-height:64px;resize:vertical;margin-top:12px;}
+  #noorFbCommentSend{margin-top:10px;width:100%;padding:14px;border:none;border-radius:12px;font-weight:800;font-family:inherit;font-size:1.1rem;cursor:pointer;background:#0e7c66;color:#fff;}
+  #noorFbCommentSend:disabled{opacity:.55;cursor:default;}
+  #noorFbMsg,#noorFbCommentMsg{margin:10px 0 0;font-weight:700;color:#b03a2e;min-height:1.2em;}
+  #noorFbDoneFaces{font-size:44px;line-height:1.25;}
+  #noorFbDoneFaces span{filter:grayscale(.7);opacity:.45;padding:0 3px;}
+  #noorFbDoneFaces span.on{filter:none;opacity:1;font-size:56px;}
+  #noorFbDoneComment{margin:8px 0 0;color:#444;overflow-wrap:anywhere;}
+  .noor-car-wrap{width:48px;height:48px;}
+  .noor-car-rot{width:48px;height:48px;display:flex;align-items:center;justify-content:center;transition:transform .6s ease;will-change:transform;}
+  .noor-car-rot svg{display:block;filter:drop-shadow(0 3px 4px rgba(0,0,0,.45));}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1 id="vTitle"></h1>
   <p id="vStatus"></p>
+  <div id="noorFeedback" style="display:none;">
+    <h2 id="noorFbTitle"></h2>
+    <div id="noorFbForm">
+      <div id="noorFbFaces">
+        <button type="button" class="noor-fb-face" data-face="1" aria-label="1">😡</button>
+        <button type="button" class="noor-fb-face" data-face="2" aria-label="2">🙁</button>
+        <button type="button" class="noor-fb-face" data-face="3" aria-label="3">🙂</button>
+        <button type="button" class="noor-fb-face" data-face="4" aria-label="4">😄</button>
+        <button type="button" class="noor-fb-face" data-face="5" aria-label="5">😍</button>
+      </div>
+      <p id="noorFbMsg"></p>
+    </div>
+    <div id="noorFbDone" style="display:none;">
+      <div id="noorFbDoneFaces"></div>
+      <p id="noorFbDoneComment"></p>
+      <div id="noorFbCommentBox" style="display:none;">
+        <textarea id="noorFbComment" maxlength="300"></textarea>
+        <button id="noorFbCommentSend" type="button"></button>
+        <p id="noorFbCommentMsg"></p>
+      </div>
+    </div>
+  </div>
   <p id="vSub"></p>
   <p id="vEta"></p>
   <p id="vDist"></p>
@@ -37,6 +89,14 @@
   <p id="vCurRoad"></p>
   <p id="vVia"></p>
   <div id="vMap" style="display:none;"></div>
+  <div id="noorChat" style="display:none;">
+    <h2 id="noorChatTitle"></h2>
+    <div id="noorChatList"></div>
+    <div class="noor-chat-sendrow">
+      <input id="noorChatInput" type="text" maxlength="500" />
+      <button id="noorChatSend" type="button"></button>
+    </div>
+  </div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -64,7 +124,9 @@
       meNext: '🚚 পরের delivery: {name}',
       meLeft: '📦 মোট বাকি delivery: {n}টা (পরেরটা সহ)',
       curRoad: '🛣 এখন এই রাস্তায়: {road}',
-      viaRoad: 'আসছে: {road} দিয়ে'
+      viaRoad: 'আসছে: {road} দিয়ে',
+      chatTitle: '💬 ড্রাইভারের সাথে চ্যাট করুন', chatPh: 'মেসেজ লিখুন…', chatSend: 'পাঠান', chatYou: 'আপনি', chatDriver: 'ড্রাইভার',
+      fbTitle: 'আপনার delivery কেমন ছিল?', fbThanks: '🙏 ধন্যবাদ! আপনার feedback পৌঁছেছে।', fbPh: 'কিছু লিখতে চাইলে লিখুন… (ঐচ্ছিক)', fbSubmit: 'পাঠান', fbError: 'পাঠানো যায়নি — আবার try করুন।'
     },
     en: {
       offTitle: 'This link is closed now',
@@ -82,7 +144,9 @@
       meNext: '🚚 Next delivery: {name}',
       meLeft: '📦 Total deliveries left: {n} (including the next one)',
       curRoad: '🛣 Current road: {road}',
-      viaRoad: 'Coming via: {road}'
+      viaRoad: 'Coming via: {road}',
+      chatTitle: '💬 Chat with your driver', chatPh: 'Write a message…', chatSend: 'Send', chatYou: 'You', chatDriver: 'Driver',
+      fbTitle: 'How was your delivery?', fbThanks: '🙏 Thank you! Your feedback has been received.', fbPh: 'Write something… (optional)', fbSubmit: 'Send', fbError: 'Could not send — please try again.'
     },
     ar: {
       offTitle: 'هذا الرابط مغلق الآن',
@@ -100,7 +164,9 @@
       meNext: '🚚 التوصيلة التالية: {name}',
       meLeft: '📦 إجمالي التوصيلات المتبقية: {n} (تشمل التالية)',
       curRoad: '🛣 الطريق الحالي: {road}',
-      viaRoad: 'قادم عبر: {road}'
+      viaRoad: 'قادم عبر: {road}',
+      chatTitle: '💬 تحدّث مع السائق', chatPh: 'اكتب رسالة…', chatSend: 'إرسال', chatYou: 'أنت', chatDriver: 'السائق',
+      fbTitle: 'كيف كان التوصيل؟', fbThanks: '🙏 شكرًا! وصل تقييمك.', fbPh: 'اكتب شيئًا… (اختياري)', fbSubmit: 'إرسال', fbError: 'تعذر الإرسال — حاول مجددًا.'
     },
     hi: {
       offTitle: 'यह link अब बंद है',
@@ -118,7 +184,9 @@
       meNext: '🚚 अगली delivery: {name}',
       meLeft: '📦 कुल बची delivery: {n} (अगली वाली समेत)',
       curRoad: '🛣 अभी इस सड़क पर: {road}',
-      viaRoad: 'आ रहा है: {road} से'
+      viaRoad: 'आ रहा है: {road} से',
+      chatTitle: '💬 Driver से chat करें', chatPh: 'Message लिखें…', chatSend: 'भेजें', chatYou: 'आप', chatDriver: 'Driver',
+      fbTitle: 'आपकी delivery कैसी रही?', fbThanks: '🙏 धन्यवाद! आपका feedback मिल गया।', fbPh: 'कुछ लिखें… (optional)', fbSubmit: 'भेजें', fbError: 'भेजा नहीं गया — फिर try करें।'
     },
     ml: {
       offTitle: 'ഈ link ഇപ്പോൾ അടച്ചിരിക്കുന്നു',
@@ -136,7 +204,9 @@
       meNext: '🚚 അടുത്ത delivery: {name}',
       meLeft: '📦 ആകെ ബാക്കി delivery: {n} (അടുത്തത് ഉൾപ്പെടെ)',
       curRoad: '🛣 ഇപ്പോൾ ഈ റോഡിൽ: {road}',
-      viaRoad: 'വരുന്നത്: {road} വഴി'
+      viaRoad: 'വരുന്നത്: {road} വഴി',
+      chatTitle: '💬 Driver-മായി chat ചെയ്യൂ', chatPh: 'Message എഴുതൂ…', chatSend: 'അയക്കൂ', chatYou: 'നിങ്ങൾ', chatDriver: 'Driver',
+      fbTitle: 'നിങ്ങളുടെ delivery എങ്ങനെയായിരുന്നു?', fbThanks: '🙏 നന്ദി! നിങ്ങളുടെ feedback ലഭിച്ചു.', fbPh: 'എന്തെങ്കിലും എഴുതൂ… (optional)', fbSubmit: 'അയക്കൂ', fbError: 'അയക്കാൻ കഴിഞ്ഞില്ല — വീണ്ടും ശ്രമിക്കൂ.'
     }
   };
 
@@ -219,8 +289,8 @@
     /* v4.8: whenever this view has a destination (a customer stop,
        or the personal link mid-run), the driver is a delivery car;
        the plain personal view keeps the dot. */
-    if(hasDest){
-      return L.divIcon({ className: '', html: '<div class="driver-car">🚚</div>', iconSize: [34, 34], iconAnchor: [17, 17] });
+    if(hasDest || noorCarHeading != null){
+      return L.divIcon({ className: '', html: '<div class="noor-car-wrap"><div class="noor-car-rot" style="transform:rotate(' + noorCarAngle + 'deg)">' + noorPickupSvg() + '</div></div>', iconSize: [48, 48], iconAnchor: [24, 24] });
     }
     return L.divIcon({ className: '', html: '<div class="driver-dot"></div>', iconSize: [26, 26], iconAnchor: [13, 13] });
   }
@@ -346,6 +416,8 @@
     document.documentElement.dir = (lang === 'ar') ? 'rtl' : 'ltr';
     var state = classify(node);
     if(state === 'off'){
+      document.getElementById('noorChat').style.display = 'none';
+      document.getElementById('noorFeedback').style.display = 'none';
       el.title.textContent = S.offTitle;
       el.title.className = '';
       el.status.textContent = S.offText;
@@ -355,6 +427,9 @@
       return;
     }
     if(state === 'done'){
+      document.getElementById('noorChat').style.display = 'none';
+      noorCurLang = lang;
+      noorUpdateFeedback(node, S);
       el.title.textContent = S.doneTitle;
       el.title.className = 'big-done';
       el.status.textContent = node.stopName ? fmtT(S.stopLine, { name: node.stopName }) : '';
@@ -364,6 +439,13 @@
       return;
     }
     /* live */
+    document.getElementById('noorFeedback').style.display = 'none';
+    var noorChatBox = document.getElementById('noorChat');
+    noorChatBox.style.display = '';
+    document.getElementById('noorChatTitle').textContent = S.chatTitle;
+    document.getElementById('noorChatInput').placeholder = S.chatPh;
+    document.getElementById('noorChatSend').textContent = S.chatSend;
+    noorRenderChat(node, S, lang);
     el.title.className = '';
     var isDel = node.kind === 'delivery';
     var dLat = isDel ? node.driverLat : node.lat, dLng = isDel ? node.driverLng : node.lng;
@@ -404,6 +486,7 @@
       el.eta.textContent = (mEta != null) ? fmtT(S.eta, { m: mEta }) : '';
       el.left.textContent = (typeof node.remaining === 'number') ? fmtT(S.meLeft, { n: node.remaining }) : '';
     } else { el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; }
+    if(typeof dLat === 'number' && typeof dLng === 'number') noorUpdateCarHeading(node, { lat: dLat, lng: dLng });
     if(typeof dLat !== 'number' || typeof dLng !== 'number'){ el.map.style.display = 'none'; return; }
     ensureMap();
     if(!map) return;
@@ -412,7 +495,8 @@
     var destPos = null;
     if(isDel && typeof node.stopLat === 'number' && typeof node.stopLng === 'number') destPos = { lat: node.stopLat, lng: node.stopLng };
     else if(!isDel && typeof node.nextLat === 'number' && typeof node.nextLng === 'number') destPos = { lat: node.nextLat, lng: node.nextLng };
-    var wantCar = !!destPos;
+    noorUpdateCarHeading(node, { lat: dLat, lng: dLng });
+    var wantCar = !!destPos || noorCarHeading != null;
     if(!driverMk){ driverMk = L.marker([dLat, dLng], { icon: driverIcon(wantCar) }).addTo(map); driverMkCar = wantCar; }
     else {
       driverMk.setLatLng([dLat, dLng]);
@@ -420,6 +504,7 @@
         driverMkCar = wantCar;
         try{ driverMk.setIcon(driverIcon(wantCar)); }catch(e){}
       }
+      if(noorCarHeading != null) noorSetCarHeading(noorCarHeading);
     }
     if(isDel && typeof node.stopLat === 'number' && typeof node.stopLng === 'number'){
       if(!stopMk){ stopMk = L.marker([node.stopLat, node.stopLng], { icon: stopIcon() }).addTo(map); }
@@ -449,7 +534,342 @@
       .catch(function(){ /* network hiccup: keep showing the last state */ });
   }
 
-  window.NoorViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; } };
+
+  /* ===== v4.9: customer chat + auto-translate + emoji feedback
+     + red 3D-look pickup marker (own SVG artwork) ===== */
+  var noorTrMem = {}, noorTrPending = {};
+  function noorTrDetect(text){
+    var s = String(text || '');
+    if(/[一-鿿㐀-䶿]/.test(s)) return 'zh';
+    if(/[؀-ۿݐ-ݿ]/.test(s)) return 'ar';
+    if(/[ঀ-৿]/.test(s)) return 'bn';
+    if(/[ऀ-ॿ]/.test(s)) return 'hi';
+    if(/[ഀ-ൿ]/.test(s)) return 'ml';
+    return 'en';
+  }
+  function noorTrMsgLang(m){
+    var l = (m && typeof m.lang === 'string') ? m.lang.toLowerCase().slice(0, 2) : '';
+    return /^[a-z]{2}$/.test(l) ? l : noorTrDetect(m && m.text);
+  }
+  function noorTrSkip(text){
+    var s = String(text || '').trim();
+    if(s.length < 3) return true;
+    return !/[A-Za-zÀ-ɏ؀-ۿऀ-ॿঀ-৿ഀ-ൿ㐀-鿿]/.test(s);
+  }
+  function noorTrHash(s){
+    var h1 = 5381, h2 = 52711, i, c;
+    for(i = 0; i < s.length; i++){ c = s.charCodeAt(i); h1 = ((h1 * 33) ^ c) >>> 0; h2 = ((h2 * 31) + c) >>> 0; }
+    return h1.toString(36) + '.' + h2.toString(36) + '.' + s.length;
+  }
+  function noorTrCacheGet(key){
+    if(Object.prototype.hasOwnProperty.call(noorTrMem, key)) return noorTrMem[key];
+    try{
+      var all = JSON.parse(localStorage.getItem('noor_tr_cache_v1') || '{}');
+      if(all && typeof all[key] === 'string'){ noorTrMem[key] = all[key]; return all[key]; }
+    }catch(e){}
+    return null;
+  }
+  function noorTrCacheSet(key, val){
+    noorTrMem[key] = val;
+    try{
+      var all = JSON.parse(localStorage.getItem('noor_tr_cache_v1') || '{}');
+      if(!all || typeof all !== 'object') all = {};
+      if(Object.keys(all).length > 200) all = {};
+      all[key] = val;
+      localStorage.setItem('noor_tr_cache_v1', JSON.stringify(all));
+    }catch(e){}
+  }
+  function noorTrCode(l){ return l === 'zh' ? 'zh-CN' : l; }
+  function noorTranslate(text, src, tgt){
+    var key = noorTrHash(text) + '|' + src + '|' + tgt;
+    var hit = noorTrCacheGet(key);
+    if(hit) return Promise.resolve(hit);
+    if(noorTrPending[key]) return noorTrPending[key];
+    if(typeof fetch !== 'function') return Promise.resolve(null);
+    var p = fetch('https://api.mymemory.translated.net/get?q=' +
+        encodeURIComponent(String(text).slice(0, 500)) +
+        '&langpair=' + encodeURIComponent(noorTrCode(src) + '|' + noorTrCode(tgt)))
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        var tr = (d && d.responseData && typeof d.responseData.translatedText === 'string')
+          ? d.responseData.translatedText.trim() : '';
+        var st = d ? String(d.responseStatus) : '';
+        if(!tr || (st && st !== '200') ||
+           /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID (SOURCE|TARGET|EMAIL)|NO QUERY SPECIFIED/i.test(tr))
+          return null;
+        if(tr === String(text).trim()) return null;
+        noorTrCacheSet(key, tr);
+        return tr;
+      })
+      .catch(function(){ return null; })
+      .then(function(v){ delete noorTrPending[key]; return v; });
+    noorTrPending[key] = p;
+    return p;
+  }
+  function noorTrApply(txEl, origEl, m, myLang){
+    try{
+      var src = noorTrMsgLang(m);
+      if(!myLang || src === myLang || noorTrSkip(m.text)) return;
+      noorTranslate(m.text, src, myLang).then(function(tr){
+        if(!tr) return;
+        txEl.textContent = tr;
+        origEl.textContent = '🌐 ' + m.text;
+        origEl.style.display = 'block';
+      });
+    }catch(e){}
+  }
+
+  var noorChatSig = null, noorCurLang = 'en';
+  function noorRenderChat(node, S, lang){
+    noorCurLang = lang;
+    var chatObj = (node && node.chat && typeof node.chat === 'object') ? node.chat : null;
+    var msgs = [];
+    if(chatObj){
+      msgs = Object.keys(chatObj).sort().map(function(k){ return chatObj[k]; })
+        .filter(function(m){ return m && typeof m === 'object' && typeof m.text === 'string'; })
+        .sort(function(a, b){ return (a.ts || 0) - (b.ts || 0); });
+    }
+    var sig = (lang || '') + '|' + msgs.map(function(m){ return (m.from || '') + ':' + (m.ts || 0) + ':' + (m.lang || '') + ':' + m.text; }).join('|');
+    if(sig === noorChatSig) return;
+    noorChatSig = sig;
+    var list = document.getElementById('noorChatList');
+    if(!list) return;
+    list.innerHTML = '';
+    msgs.forEach(function(m){
+      var mine = (m.from === 'customer');
+      var b = document.createElement('div');
+      b.className = 'noor-chat-msg ' + (mine ? 'ncm-me' : 'ncm-drv');
+      var who = document.createElement('span');
+      who.className = 'ncm-who';
+      who.textContent = mine ? S.chatYou : S.chatDriver;
+      var tx = document.createElement('span');
+      tx.textContent = m.text;
+      var orig = document.createElement('span');
+      orig.className = 'ncm-orig'; orig.style.display = 'none';
+      b.appendChild(who); b.appendChild(tx); b.appendChild(orig);
+      if(!mine) noorTrApply(tx, orig, m, lang);
+      if(typeof m.ts === 'number' && m.ts > 0){
+        var tm = document.createElement('span');
+        tm.className = 'ncm-time';
+        try{ tm.textContent = new Date(m.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }catch(e){ tm.textContent = ''; }
+        b.appendChild(tm);
+      }
+      list.appendChild(b);
+    });
+    list.scrollTop = list.scrollHeight;
+  }
+  function noorSendChat(){
+    var inp = document.getElementById('noorChatInput');
+    if(!inp || !id || typeof fetch !== 'function') return Promise.resolve(false);
+    var text = (inp.value || '').slice(0, 500).trim();
+    if(!text) return Promise.resolve(false);
+    inp.value = '';
+    return fetch(FB_BASE + '/live/' + encodeURIComponent(id) + '/chat.json', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'customer', text: text, ts: Date.now(), lang: noorCurLang })
+    }).then(function(){ return poll(); }).then(function(){ return true; })
+      .catch(function(){ return false; });
+  }
+
+  /* Emoji feedback: one tap on the delivered screen. Stored at
+     /feedback/<id> (survives the live node being replaced or
+     deleted) and mirrored onto live/<id>.feedback via PATCH so a
+     reload shows the chosen face read-only. Optional comment
+     afterwards updates the same nodes; the rating never changes. */
+  var NOOR_FACES = ['😡', '🙁', '🙂', '😄', '😍'];
+  var noorFbSubmitted = null, noorFbBusy = false, noorFbCheckedRemote = false;
+  function noorFbValid(f){
+    return (f && typeof f === 'object' && typeof f.stars === 'number' && f.stars >= 1 && f.stars <= 5) ? f : null;
+  }
+  function noorFbStored(){
+    try{
+      var raw = localStorage.getItem('noor_fb_' + id);
+      return raw ? noorFbValid(JSON.parse(raw)) : null;
+    }catch(e){ return null; }
+  }
+  function noorFbShowDone(f, S){
+    var box = document.getElementById('noorFeedback');
+    if(!box) return;
+    box.style.display = '';
+    document.getElementById('noorFbTitle').textContent = S.fbThanks;
+    document.getElementById('noorFbForm').style.display = 'none';
+    document.getElementById('noorFbDone').style.display = '';
+    var faces = document.getElementById('noorFbDoneFaces');
+    faces.innerHTML = '';
+    for(var i = 1; i <= 5; i++){
+      var sp = document.createElement('span');
+      sp.textContent = NOOR_FACES[i - 1];
+      if(i === Math.round(f.stars)) sp.className = 'on';
+      faces.appendChild(sp);
+    }
+    var comment = (typeof f.comment === 'string') ? f.comment : '';
+    document.getElementById('noorFbDoneComment').textContent = comment;
+    document.getElementById('noorFbCommentBox').style.display = comment ? 'none' : '';
+    var ta = document.getElementById('noorFbComment');
+    ta.placeholder = S.fbPh;
+    document.getElementById('noorFbCommentSend').textContent = S.fbSubmit;
+  }
+  function noorUpdateFeedback(node, S){
+    var box = document.getElementById('noorFeedback');
+    if(!box) return;
+    var existing = noorFbSubmitted || noorFbValid(node && node.feedback) || noorFbStored();
+    if(existing){ noorFbSubmitted = existing; noorFbShowDone(existing, S); return; }
+    box.style.display = '';
+    document.getElementById('noorFbDone').style.display = 'none';
+    document.getElementById('noorFbForm').style.display = '';
+    document.getElementById('noorFbTitle').textContent = S.fbTitle;
+    /* one remote check of the surviving copy (e.g. rated on
+       another phone/browser, live mirror since wiped) */
+    if(!noorFbCheckedRemote && id && typeof fetch === 'function'){
+      noorFbCheckedRemote = true;
+      fetch(FB_BASE + '/feedback/' + encodeURIComponent(id) + '.json')
+        .then(function(r){ return r.json(); })
+        .then(function(f){
+          if(noorFbValid(f) && !noorFbSubmitted){ noorFbSubmitted = f; noorFbShowDone(f, S); }
+        }).catch(function(){});
+    }
+  }
+  function noorFbWrite(payload){
+    return fetch(FB_BASE + '/feedback/' + encodeURIComponent(id) + '.json', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function(r){
+      if(!r || !r.ok) throw new Error('fb http ' + (r ? r.status : '?'));
+      noorFbSubmitted = payload;
+      try{ localStorage.setItem('noor_fb_' + id, JSON.stringify(payload)); }catch(e){}
+      return fetch(FB_BASE + '/live/' + encodeURIComponent(id) + '.json', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ feedback: payload })
+      }).catch(function(){});
+    }).catch(function(err){
+      /* surviving node unavailable (rules?) — still try the live
+         mirror so the rating is not lost, then report honestly */
+      return fetch(FB_BASE + '/live/' + encodeURIComponent(id) + '.json', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ feedback: payload })
+      }).then(function(r){
+        if(!r || !r.ok) throw err;
+        noorFbSubmitted = payload;
+        try{ localStorage.setItem('noor_fb_' + id, JSON.stringify(payload)); }catch(e){}
+      });
+    });
+  }
+  function noorSubmitFeedback(value){
+    if(noorFbBusy || noorFbSubmitted || !id || typeof fetch !== 'function' ||
+       !(value >= 1 && value <= 5)) return Promise.resolve(false);
+    var S = STR[noorCurLang] || STR.en;
+    noorFbBusy = true;
+    document.getElementById('noorFbMsg').textContent = '';
+    var payload = { stars: value, comment: '', ts: Date.now() };
+    return noorFbWrite(payload)
+      .then(function(){ noorFbBusy = false; noorFbShowDone(payload, S); return true; })
+      .catch(function(){
+        noorFbBusy = false;
+        document.getElementById('noorFbMsg').textContent = S.fbError;
+        return false;
+      });
+  }
+  function noorSendFbComment(){
+    if(noorFbBusy || !noorFbSubmitted || !id || typeof fetch !== 'function')
+      return Promise.resolve(false);
+    var ta = document.getElementById('noorFbComment');
+    var text = String(ta.value || '').trim().slice(0, 300);
+    if(!text) return Promise.resolve(false);
+    var S = STR[noorCurLang] || STR.en;
+    noorFbBusy = true;
+    var btn = document.getElementById('noorFbCommentSend');
+    btn.disabled = true;
+    document.getElementById('noorFbCommentMsg').textContent = '';
+    var payload = { stars: noorFbSubmitted.stars, comment: text,
+      ts: (typeof noorFbSubmitted.ts === 'number') ? noorFbSubmitted.ts : Date.now() };
+    return noorFbWrite(payload)
+      .then(function(){ noorFbBusy = false; btn.disabled = false; noorFbShowDone(payload, S); return true; })
+      .catch(function(){
+        noorFbBusy = false; btn.disabled = false;
+        document.getElementById('noorFbCommentMsg').textContent = S.fbError;
+        return false;
+      });
+  }
+  (function(){
+    var faces = document.querySelectorAll('#noorFbFaces .noor-fb-face');
+    for(var i = 0; i < faces.length; i++){
+      (function(btn){
+        btn.addEventListener('click', function(){
+          if(noorFbSubmitted || noorFbBusy) return;
+          noorSubmitFeedback(Number(btn.getAttribute('data-face')) || 0);
+        });
+      })(faces[i]);
+    }
+    var cs = document.getElementById('noorFbCommentSend');
+    if(cs) cs.addEventListener('click', noorSendFbComment);
+    var send = document.getElementById('noorChatSend');
+    if(send) send.addEventListener('click', noorSendChat);
+    var inp = document.getElementById('noorChatInput');
+    if(inp) inp.addEventListener('keydown', function(ev){
+      if(ev.key === 'Enter'){ ev.preventDefault(); noorSendChat(); }
+    });
+  })();
+
+  /* Red 3D-look pickup marker — own inline SVG artwork (not
+     Google's asset), nose pointing up/north; rotation is a CSS
+     transform on the INNER element so Leaflet's own positioning
+     transform on the marker element is untouched. */
+  var noorCarHeading = null, noorCarAngle = 0, noorPrevDriverPos = null;
+  function noorPickupSvg(){
+    return '<svg width="46" height="46" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '<defs><linearGradient id="noorCarBody" x1="0" y1="0" x2="1" y2="0">' +
+      '<stop offset="0" stop-color="#8e1414"/><stop offset="0.28" stop-color="#e53935"/>' +
+      '<stop offset="0.55" stop-color="#ff6659"/><stop offset="0.8" stop-color="#c62828"/>' +
+      '<stop offset="1" stop-color="#7f0000"/></linearGradient>' +
+      '<linearGradient id="noorCarGlass" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0" stop-color="#b3e5fc"/><stop offset="1" stop-color="#37474f"/></linearGradient></defs>' +
+      '<ellipse cx="32" cy="57" rx="17" ry="5" fill="rgba(0,0,0,0.35)"/>' +
+      '<rect x="10" y="14" width="7" height="13" rx="3" fill="#212121"/>' +
+      '<rect x="47" y="14" width="7" height="13" rx="3" fill="#212121"/>' +
+      '<rect x="10" y="42" width="7" height="13" rx="3" fill="#212121"/>' +
+      '<rect x="47" y="42" width="7" height="13" rx="3" fill="#212121"/>' +
+      '<path d="M17 58 L17 20 Q17 7 32 5 Q47 7 47 20 L47 58 Q47 61 43 61 L21 61 Q17 61 17 58 Z" fill="url(#noorCarBody)" stroke="#5f0000" stroke-width="1.6"/>' +
+      '<path d="M20 22 Q21 12 32 11 Q43 12 44 22 L43 27 L21 27 Z" fill="url(#noorCarGlass)"/>' +
+      '<rect x="20" y="29" width="24" height="11" rx="3" fill="#d32f2f" stroke="#8e1414" stroke-width="1"/>' +
+      '<rect x="23" y="31" width="18" height="3" rx="1.5" fill="rgba(255,255,255,0.35)"/>' +
+      '<path d="M20 42 L44 42 L44 57 Q44 59 41 59 L23 59 Q20 59 20 57 Z" fill="#455a64" stroke="#263238" stroke-width="1.4"/>' +
+      '<rect x="23" y="45" width="18" height="10" rx="2" fill="#37474f"/>' +
+      '<rect x="25" y="47" width="14" height="2" rx="1" fill="rgba(255,255,255,0.22)"/>' +
+      '<circle cx="22" cy="10" r="3" fill="#fff9c4" stroke="#f9a825" stroke-width="1"/>' +
+      '<circle cx="42" cy="10" r="3" fill="#fff9c4" stroke="#f9a825" stroke-width="1"/>' +
+      '<rect x="19" y="58" width="7" height="3" rx="1.5" fill="#ff8a80"/>' +
+      '<rect x="38" y="58" width="7" height="3" rx="1.5" fill="#ff8a80"/>' +
+      '<rect x="14" y="24" width="5" height="4" rx="2" fill="#b71c1c"/>' +
+      '<rect x="45" y="24" width="5" height="4" rx="2" fill="#b71c1c"/>' +
+      '</svg>';
+  }
+  function noorBearingDeg(a, b){
+    var rad = Math.PI / 180;
+    var y = Math.sin((b.lng - a.lng) * rad) * Math.cos(b.lat * rad);
+    var x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) -
+      Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos((b.lng - a.lng) * rad);
+    return (Math.atan2(y, x) / rad + 360) % 360;
+  }
+  function noorSetCarHeading(deg){
+    if(typeof deg !== 'number' || !isFinite(deg)) return;
+    deg = ((deg % 360) + 360) % 360;
+    var delta = ((deg - noorCarAngle) % 360 + 540) % 360 - 180;
+    noorCarAngle += delta;
+    noorCarHeading = deg;
+    var rot = document.querySelector('#vMap .noor-car-rot');
+    if(rot) rot.style.transform = 'rotate(' + noorCarAngle + 'deg)';
+  }
+  function noorUpdateCarHeading(node, dPos){
+    if(node && typeof node.heading === 'number' && isFinite(node.heading)){
+      noorSetCarHeading(node.heading);
+    } else if(noorPrevDriverPos && distM(noorPrevDriverPos, dPos) >= 8){
+      noorSetCarHeading(noorBearingDeg(noorPrevDriverPos, dPos));
+    }
+    noorPrevDriverPos = { lat: dPos.lat, lng: dPos.lng };
+  }
+
+
+  window.NoorViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; }, carHeading: function(){ return noorCarHeading; }, pickupSvg: noorPickupSvg, submitFeedback: noorSubmitFeedback, sendChat: noorSendChat, feedbackState: function(){ return { submitted: noorFbSubmitted }; } };
   poll();
   setInterval(poll, 5000);
 })();
